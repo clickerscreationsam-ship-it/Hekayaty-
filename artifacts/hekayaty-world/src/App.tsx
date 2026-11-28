@@ -4,6 +4,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Route, Switch, Router as WouterRouter } from 'wouter';
 import { RootLayout } from '@/components/layout/RootLayout';
+import { ScrollToTop } from '@/components/common/ScrollToTop';
 import { useAuthStore } from '@/stores/useAuthStore';
 
 // Core Pages (Lazy loaded for optimal performance)
@@ -92,9 +93,11 @@ function Router() {
   }, [initAuth]);
 
   return (
-    <RootLayout>
-      <Suspense fallback={<PageLoader />}>
-        <Switch>
+    <>
+      <ScrollToTop />
+      <RootLayout>
+        <Suspense fallback={<PageLoader />}>
+          <Switch>
           {/* Main Discovery */}
           <Route path="/" component={Home} />
           <Route path="/welcome" component={Welcome} />
@@ -176,6 +179,7 @@ function Router() {
         </Switch>
       </Suspense>
     </RootLayout>
+    </>
   );
 }
 
