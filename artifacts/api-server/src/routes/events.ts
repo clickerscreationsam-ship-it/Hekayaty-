@@ -596,6 +596,67 @@ eventsRouter.post('/:slug/voting/:roundId/vote', requireAuth, castVoteHandler);
 adminEventsRouter.use(requireAuth);
 adminEventsRouter.use(requireRole('admin'));
 
+// GET /api/admin/events/activities — Get all voting rounds, competitions, and awards
+adminEventsRouter.get('/activities', async (req: any, res) => {
+  try {
+    const { data: logs, error } = await supabaseAdmin
+      .from('audit_logs')
+      .select('*')
+      .in('resource_type', ['voting_round', 'competition', 'award'])
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    const allLogs = logs || [];
+
+    // Also fetch vote logs to count totalVotes per voting round
+    const { data: voteLogs } = await supabaseAdmin
+      .from('audit_logs')
+      .select('resource_id, metadata')
+      .eq('resource_type', 'vote');
+
+    const votesCountMap: Record<string, number> = {};
+    (voteLogs || []).forEach((v) => {
+      const rId = v.resource_id || v.metadata?.roundId;
+      if (rId) {
+        votesCountMap[rId] = (votesCountMap[rId] || 0) + 1;
+      }
+    });
+
+    const votingRounds = allLogs
+      .filter((l) => l.resource_type === 'voting_round')
+      .map((l) => ({
+        id: l.resource_id,
+        roundId: l.resource_id,
+        ...l.metadata,
+        totalVotes: votesCountMap[l.resource_id] || 0,
+        createdAt: l.created_at,
+      }));
+
+    const competitions = allLogs
+      .filter((l) => l.resource_type === 'competition')
+      .map((l) => ({
+        id: l.resource_id,
+        compId: l.resource_id,
+        ...l.metadata,
+        createdAt: l.created_at,
+      }));
+
+    const awards = allLogs
+      .filter((l) => l.resource_type === 'award')
+      .map((l) => ({
+        id: l.resource_id,
+        certId: l.resource_id,
+        ...l.metadata,
+        createdAt: l.created_at,
+      }));
+
+    return res.json({ votingRounds, competitions, awards });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // POST /api/admin/events — Create official event or carnival
 adminEventsRouter.post('/', async (req: any, res) => {
   try {
@@ -959,6 +1020,140 @@ adminEventsRouter.post('/:id/announcements', async (req: any, res) => {
     });
 
     return res.json({ success: true, message: 'تم نشر الإعلان الرسمي للمشاركين في الكرنفال.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/admin/events/voting-rounds/:roundId — Edit Voting Round
+adminEventsRouter.patch('/voting-rounds/:roundId', async (req: any, res) => {
+  try {
+    const { roundId } = req.params;
+    const { title_ar, title_en, nominees, status, visibility, voting_type, max_votes_per_user, start_date, end_date } = req.body;
+
+    // Fetch the existing voting round log row
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from('audit_logs')
+      .select('id, metadata')
+      .eq('resource_id', roundId)
+      .eq('resource_type', 'voting_round')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .single();
+
+    if (fetchErr || !existing) {
+      return res.status(404).json({ error: 'جولة التصويت غير موجودة.' });
+    }
+
+    // Merge incoming fields over existing metadata
+    const updatedMetadata = {
+      ...existing.metadata,
+      ...(title_ar !== undefined && { title_ar }),
+      ...(title_en !== undefined && { title_en }),
+      ...(nominees !== undefined && { nominees }),
+      ...(status !== undefined && { status }),
+      ...(visibility !== undefined && { visibility }),
+      ...(voting_type !== undefined && { voting_type }),
+      ...(max_votes_per_user !== undefined && { max_votes_per_user }),
+      ...(start_date !== undefined && { start_date }),
+      ...(end_date !== undefined && { end_date }),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const { error: updateErr } = await supabaseAdmin
+      .from('audit_logs')
+      .update({ metadata: updatedMetadata })
+      .eq('id', existing.id);
+
+    if (updateErr) throw updateErr;
+
+    return res.json({ success: true, roundId, message: 'تم تعديل جولة التصويت بنجاح.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/admin/events/competitions/:compId — Edit Competition
+adminEventsRouter.patch('/competitions/:compId', async (req: any, res) => {
+  try {
+    const { compId } = req.params;
+    const { name_ar, name_en, category, rules, prizes, max_submissions, submission_deadline, evaluation_period, status } = req.body;
+
+    // Fetch the existing competition log row
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from('audit_logs')
+      .select('id, metadata')
+      .eq('resource_id', compId)
+      .eq('resource_type', 'competition')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .single();
+
+    if (fetchErr || !existing) {
+      return res.status(404).json({ error: 'المسابقة غير موجودة.' });
+    }
+
+    const updatedMetadata = {
+      ...existing.metadata,
+      ...(name_ar !== undefined && { name_ar }),
+      ...(name_en !== undefined && { name_en }),
+      ...(category !== undefined && { category }),
+      ...(rules !== undefined && { rules }),
+      ...(prizes !== undefined && { prizes }),
+      ...(max_submissions !== undefined && { max_submissions }),
+      ...(submission_deadline !== undefined && { submission_deadline }),
+      ...(evaluation_period !== undefined && { evaluation_period }),
+      ...(status !== undefined && { status }),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const { error: updateErr } = await supabaseAdmin
+      .from('audit_logs')
+      .update({ metadata: updatedMetadata })
+      .eq('id', existing.id);
+
+    if (updateErr) throw updateErr;
+
+    return res.json({ success: true, compId, message: 'تم تعديل المسابقة بنجاح.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/admin/events/voting-rounds/:roundId — Delete Voting Round
+adminEventsRouter.delete('/voting-rounds/:roundId', async (req: any, res) => {
+  try {
+    const { roundId } = req.params;
+    await supabaseAdmin
+      .from('audit_logs')
+      .delete()
+      .eq('resource_id', roundId)
+      .eq('resource_type', 'voting_round');
+
+    // Also optionally remove cast votes for this round
+    await supabaseAdmin
+      .from('audit_logs')
+      .delete()
+      .eq('resource_id', roundId)
+      .eq('resource_type', 'vote');
+
+    return res.json({ success: true, message: 'تم حذف جولة التصويت بنجاح.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/admin/events/competitions/:compId — Delete Competition
+adminEventsRouter.delete('/competitions/:compId', async (req: any, res) => {
+  try {
+    const { compId } = req.params;
+    await supabaseAdmin
+      .from('audit_logs')
+      .delete()
+      .eq('resource_id', compId)
+      .eq('resource_type', 'competition');
+
+    return res.json({ success: true, message: 'تم حذف المسابقة بنجاح.' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

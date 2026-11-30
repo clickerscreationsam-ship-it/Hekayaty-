@@ -73,14 +73,27 @@ type OperationsSubTab = 'financials' | 'users' | 'applications' | 'commerce' | '
 // ─────────────────────────────────────────────────────────────────────────────
 function EventsMgmtPanel({ toast }: { toast: any }) {
   const [events, setEvents] = React.useState<any[]>([]);
+  const [activities, setActivities] = React.useState<{ votingRounds: any[]; competitions: any[]; awards: any[] }>({
+    votingRounds: [],
+    competitions: [],
+    awards: [],
+  });
   const [loading, setLoading] = React.useState(true);
+  const [eventSubTab, setEventSubTab] = React.useState<'events' | 'voting' | 'competitions' | 'awards'>('events');
 
   // Modals state
   const [showCreateEvent, setShowCreateEvent] = React.useState(false);
   const [showEditEvent, setShowEditEvent] = React.useState(false);
   const [editingEvent, setEditingEvent] = React.useState<any | null>(null);
+
   const [showCreateComp, setShowCreateComp] = React.useState(false);
+  const [showEditComp, setShowEditComp] = React.useState(false);
+  const [editingComp, setEditingComp] = React.useState<any | null>(null);
+
   const [showCreateVoting, setShowCreateVoting] = React.useState(false);
+  const [showEditVoting, setShowEditVoting] = React.useState(false);
+  const [editingVotingRound, setEditingVotingRound] = React.useState<any | null>(null);
+
   const [showIssueAward, setShowIssueAward] = React.useState(false);
 
   const [selectedEventId, setSelectedEventId] = React.useState('');
@@ -113,22 +126,50 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
   const [compForm, setCompForm] = React.useState({
     title_ar: '', description_ar: '', category: '', start_date: '', end_date: '', prizes: '',
   });
+  const [editCompForm, setEditCompForm] = React.useState({
+    name_ar: '',
+    name_en: '',
+    category: '',
+    status: 'active',
+    description_ar: '',
+    prizes: '',
+    rules: '',
+    submission_deadline: '',
+  });
+
   const [votingForm, setVotingForm] = React.useState({
     title_ar: '', nominees: [{ name: '', description: '' }], visibility: 'live',
   });
+  const [editVotingForm, setEditVotingForm] = React.useState({
+    title_ar: '',
+    title_en: '',
+    status: 'open',
+    visibility: 'live',
+    nominees: [{ name: '', description: '' }],
+  });
+
   const [awardForm, setAwardForm] = React.useState({
     winner_name: '', award_title: '', rank: 'المركز الأول', category: '', work_title: '', notes: '',
   });
 
   const [submitting, setSubmitting] = React.useState(false);
 
-  React.useEffect(() => {
-    api.adminListEvents().then(d => { setEvents(d || []); setLoading(false); }).catch(() => setLoading(false));
+  const refreshAll = React.useCallback(() => {
+    Promise.all([
+      api.adminListEvents(),
+      api.adminGetEventActivities(),
+    ])
+      .then(([evs, acts]) => {
+        setEvents(evs || []);
+        setActivities(acts || { votingRounds: [], competitions: [], awards: [] });
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
   }, []);
 
-  const refreshEvents = () => {
-    api.adminListEvents().then(d => setEvents(d || [])).catch(() => {});
-  };
+  React.useEffect(() => {
+    refreshAll();
+  }, [refreshAll]);
 
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,7 +179,7 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
       toast({ title: '✅ تم إنشاء ونشر الكرنفال/الفعالية بنجاح!' });
       setShowCreateEvent(false);
       setEventForm(defaultEventForm);
-      refreshEvents();
+      refreshAll();
     } catch (err: any) {
       toast({ title: err.message || 'خطأ في إنشاء الفعالية', variant: 'destructive' });
     } finally { setSubmitting(false); }
@@ -181,7 +222,7 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
       setShowEditEvent(false);
       setEditingEvent(null);
       setEventForm(defaultEventForm);
-      refreshEvents();
+      refreshAll();
     } catch (err: any) {
       toast({ title: err.message || 'خطأ في تعديل الفعالية', variant: 'destructive' });
     } finally { setSubmitting(false); }
@@ -194,7 +235,7 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
     try {
       await api.adminDeleteEvent(ev.id || ev.slug);
       toast({ title: '🗑️ تم حذف الكرنفال بنجاح!' });
-      refreshEvents();
+      refreshAll();
     } catch (err: any) {
       toast({ title: err.message || 'فشل في حذف الكرنفال', variant: 'destructive' });
     }
@@ -208,22 +249,132 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
       await api.adminCreateCompetition(selectedEventId, compForm);
       toast({ title: '✅ تم إنشاء المسابقة بنجاح!' });
       setShowCreateComp(false);
+      setCompForm({ title_ar: '', description_ar: '', category: '', start_date: '', end_date: '', prizes: '' });
+      refreshAll();
     } catch (err: any) {
       toast({ title: err.message || 'خطأ', variant: 'destructive' });
     } finally { setSubmitting(false); }
   };
 
+  const handleOpenEditComp = (comp: any) => {
+    setEditingComp(comp);
+    setEditCompForm({
+      name_ar: comp.name_ar || comp.title_ar || '',
+      name_en: comp.name_en || comp.title_en || '',
+      category: comp.category || '',
+      status: comp.status || 'active',
+      description_ar: comp.description_ar || comp.rules || '',
+      prizes: comp.prizes || '',
+      rules: comp.rules || '',
+      submission_deadline: comp.submission_deadline || comp.end_date || '',
+    });
+    setShowEditComp(true);
+  };
+
+  const handleUpdateComp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingComp) return;
+    setSubmitting(true);
+    try {
+      await api.adminUpdateCompetition(editingComp.id || editingComp.compId, editCompForm);
+      toast({ title: '✅ تم تعديل بيانات المسابقة بنجاح!' });
+      setShowEditComp(false);
+      setEditingComp(null);
+      refreshAll();
+    } catch (err: any) {
+      toast({ title: err.message || 'خطأ في تعديل المسابقة', variant: 'destructive' });
+    } finally { setSubmitting(false); }
+  };
+
+  const handleDeleteComp = async (comp: any) => {
+    const confirmDelete = window.confirm(`هل أنت متأكد من رغبتك في حذف المسابقة "${comp.name_ar || comp.title_ar}" نهائياً؟`);
+    if (!confirmDelete) return;
+    try {
+      await api.adminDeleteCompetition(comp.id || comp.compId);
+      toast({ title: '🗑️ تم حذف المسابقة بنجاح!' });
+      refreshAll();
+    } catch (err: any) {
+      toast({ title: err.message || 'فشل في حذف المسابقة', variant: 'destructive' });
+    }
+  };
+
   const handleCreateVoting = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedEventId) { toast({ title: 'اختر الفعالية أولاً', variant: 'destructive' }); return; }
+    const validNominees = votingForm.nominees.filter((n) => n.name.trim());
+    if (validNominees.length === 0) {
+      toast({ title: 'يجب إضافة مرشح أو خيار واحد على الأقل.', variant: 'destructive' });
+      return;
+    }
     setSubmitting(true);
     try {
-      await api.adminCreateVotingRound(selectedEventId, votingForm);
+      await api.adminCreateVotingRound(selectedEventId, { ...votingForm, nominees: validNominees });
       toast({ title: '✅ تم فتح جولة التصويت!' });
       setShowCreateVoting(false);
+      setVotingForm({ title_ar: '', nominees: [{ name: '', description: '' }], visibility: 'live' });
+      refreshAll();
     } catch (err: any) {
       toast({ title: err.message || 'خطأ', variant: 'destructive' });
     } finally { setSubmitting(false); }
+  };
+
+  const handleOpenEditVoting = (round: any) => {
+    setEditingVotingRound(round);
+    const rawNominees = round.nominees || round.metadata?.nominees || [];
+    const noms = Array.isArray(rawNominees)
+      ? rawNominees.map((n: any) =>
+          typeof n === 'string'
+            ? { name: n, description: '' }
+            : { name: n.name || n.title || '', description: n.description || '' }
+        )
+      : [{ name: '', description: '' }];
+
+    setEditVotingForm({
+      title_ar: round.title_ar || round.metadata?.title_ar || '',
+      title_en: round.title_en || round.metadata?.title_en || '',
+      status: round.status || round.metadata?.status || 'open',
+      visibility: round.visibility || round.metadata?.visibility || 'live',
+      nominees: noms.length > 0 ? noms : [{ name: '', description: '' }],
+    });
+    setShowEditVoting(true);
+  };
+
+  const handleUpdateVoting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingVotingRound) return;
+    const validNominees = editVotingForm.nominees.filter((n) => n.name.trim());
+    if (validNominees.length === 0) {
+      toast({ title: 'يجب إضافة خيار أو مرشح واحد على الأقل.', variant: 'destructive' });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const roundId = editingVotingRound.id || editingVotingRound.roundId;
+      await api.adminUpdateVotingRound(roundId, {
+        ...editVotingForm,
+        nominees: validNominees,
+      });
+      toast({ title: '✅ تم حفظ التعديلات وإضافة الخيارات لجولة التصويت بنجاح!' });
+      setShowEditVoting(false);
+      setEditingVotingRound(null);
+      refreshAll();
+    } catch (err: any) {
+      toast({ title: err.message || 'خطأ في تعديل جولة التصويت', variant: 'destructive' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteVoting = async (round: any) => {
+    const confirmDelete = window.confirm(`هل أنت متأكد من رغبتك في حذف جولة التصويت "${round.title_ar || round.id}" نهائياً؟`);
+    if (!confirmDelete) return;
+    try {
+      await api.adminDeleteVotingRound(round.id || round.roundId);
+      toast({ title: '🗑️ تم حذف جولة التصويت بنجاح!' });
+      refreshAll();
+    } catch (err: any) {
+      toast({ title: err.message || 'فشل في حذف جولة التصويت', variant: 'destructive' });
+    }
   };
 
   const handleIssueAward = async (e: React.FormEvent) => {
@@ -234,6 +385,7 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
       const result = await api.adminIssueAward(selectedEventId, awardForm);
       toast({ title: `✅ تم إصدار الشهادة! رقمها: ${result?.certId || ''}` });
       setShowIssueAward(false);
+      refreshAll();
     } catch (err: any) {
       toast({ title: err.message || 'خطأ', variant: 'destructive' });
     } finally { setSubmitting(false); }
@@ -252,121 +404,528 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
           <span>🎪</span> مركز إدارة وتفعيل الكرنفالات والاحتفالات
         </h2>
         <p className="text-zinc-400 text-sm mt-1">
-          إنشاء، تعديل، حذف، وتفعيل الفعاليات الكبرى والكرنفالات الرسمية مع ربطها المباشر ببانر الصفحة الرئيسية وصفحات الهبوط التفاعلية.
+          إنشاء، تعديل، حذف، وتفعيل الفعاليات الكبرى والكرنفالات الرسمية مع إدارة كاملة لجولات التصويت والمسابقات والجوائز وإضافة خيارات جديدة.
         </p>
       </div>
 
       {/* Quick Action Buttons */}
       <div className="flex flex-wrap gap-3">
-        <button onClick={() => { setEventForm(defaultEventForm); setShowCreateEvent(true); }} className="px-5 py-2.5 bg-gradient-to-r from-[#C5A15B] to-[#E5C77D] text-black font-extrabold rounded-xl text-sm shadow-[0_0_20px_rgba(197,161,91,0.4)] hover:scale-105 transition-all flex items-center gap-2">
+        <button
+          onClick={() => { setEventForm(defaultEventForm); setShowCreateEvent(true); }}
+          className="px-5 py-2.5 bg-gradient-to-r from-[#C5A15B] to-[#E5C77D] text-black font-extrabold rounded-xl text-sm shadow-[0_0_20px_rgba(197,161,91,0.4)] hover:scale-105 transition-all flex items-center gap-2"
+        >
           <span>✨</span>
           <span>+ إنشاء كرنفال / فعالية جديدة</span>
         </button>
-        <button onClick={() => setShowCreateComp(true)} className="px-4 py-2.5 bg-[#087C7B]/20 border border-[#087C7B]/50 text-[#087C7B] font-bold rounded-xl text-sm hover:bg-[#087C7B] hover:text-white transition-all">
-          + إضافة مسابقة
+        <button
+          onClick={() => setShowCreateComp(true)}
+          className="px-4 py-2.5 bg-[#087C7B]/20 border border-[#087C7B]/50 text-[#087C7B] font-bold rounded-xl text-sm hover:bg-[#087C7B] hover:text-white transition-all flex items-center gap-1.5"
+        >
+          <span>🏆</span>
+          <span>+ إضافة مسابقة</span>
         </button>
-        <button onClick={() => setShowCreateVoting(true)} className="px-4 py-2.5 bg-purple-900/30 border border-purple-500/40 text-purple-300 font-bold rounded-xl text-sm hover:bg-purple-700 hover:text-white transition-all">
-          + فتح جولة تصويت
+        <button
+          onClick={() => setShowCreateVoting(true)}
+          className="px-4 py-2.5 bg-purple-900/30 border border-purple-500/40 text-purple-300 font-bold rounded-xl text-sm hover:bg-purple-700 hover:text-white transition-all flex items-center gap-1.5"
+        >
+          <span>🗳️</span>
+          <span>+ فتح جولة تصويت</span>
         </button>
-        <button onClick={() => setShowIssueAward(true)} className="px-4 py-2.5 bg-yellow-900/30 border border-yellow-500/40 text-yellow-300 font-bold rounded-xl text-sm hover:bg-yellow-700 hover:text-white transition-all">
-          🏅 إصدار جائزة / شهادة
+        <button
+          onClick={() => setShowIssueAward(true)}
+          className="px-4 py-2.5 bg-yellow-900/30 border border-yellow-500/40 text-yellow-300 font-bold rounded-xl text-sm hover:bg-yellow-700 hover:text-white transition-all flex items-center gap-1.5"
+        >
+          <span>🏅</span>
+          <span>إصدار جائزة / شهادة</span>
         </button>
       </div>
 
-      {/* Events List */}
-      <div>
-        <h3 className="text-lg font-bold text-zinc-200 mb-4 flex items-center justify-between">
-          <span>الكرنفالات والفعاليات المسجلة ({events.length})</span>
-          <button onClick={refreshEvents} className="text-xs text-[#087C7B] hover:underline">تحديث القائمة ⟳</button>
-        </h3>
-        {loading && <div className="flex justify-center py-10"><div className="w-8 h-8 rounded-full border-4 border-[#C5A15B]/30 border-t-[#C5A15B] animate-spin" /></div>}
-        {!loading && events.length === 0 && (
-          <div className="text-center py-12 text-zinc-500 bg-[#101726] rounded-2xl border border-zinc-800">
-            <p className="text-4xl mb-3">🎪</p>
-            <p className="text-base text-zinc-300 font-bold">لا توجد فعاليات مسجلة حالياً</p>
-            <p className="text-sm mt-1">اضغط على زر إنشاء فعالية لبدء أول كرنفال واحتفال في المنصة.</p>
-          </div>
-        )}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {events.map(event => (
-            <div key={event.id || event.slug} className="bg-[#121A2A] border border-[#223048] rounded-2xl p-4 space-y-3 hover:border-[#C5A15B]/50 transition-all shadow-lg flex flex-col justify-between">
-              <div>
-                <div className="relative">
-                  <img
-                    src={event.image_url || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=600&q=80'}
-                    alt={event.title_ar}
-                    className="w-full h-36 object-cover rounded-xl mb-3 border border-white/5"
-                  />
-                  {event.is_featured && (
-                    <span className="absolute top-2 right-2 bg-gradient-to-r from-amber-500 to-yellow-600 text-black text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-md">
-                      🌟 مميز في الرئيسية
-                    </span>
-                  )}
-                  {event.event_type && (
-                    <span className="absolute bottom-2 right-2 bg-black/70 backdrop-blur-sm text-zinc-300 text-[10px] font-bold px-2 py-0.5 rounded-md border border-white/10">
-                      {event.event_type}
-                    </span>
-                  )}
-                </div>
+      {/* Sub Tabs Bar */}
+      <div className="flex items-center gap-2 border-b border-zinc-800 pb-3 overflow-x-auto">
+        <button
+          onClick={() => setEventSubTab('events')}
+          className={`px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
+            eventSubTab === 'events'
+              ? 'bg-[#C5A15B] text-black shadow-md'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+          }`}
+        >
+          <span>🎪</span>
+          <span>الكرنفالات والفعاليات ({events.length})</span>
+        </button>
 
-                <div className="flex items-start justify-between gap-2">
-                  <h4 className="font-bold text-base text-white leading-snug line-clamp-2">{event.title_ar}</h4>
-                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${
-                    event.status === 'active' ? 'bg-green-500/20 border-green-500/40 text-green-400'
-                    : event.status === 'voting_open' ? 'bg-purple-500/20 border-purple-500/40 text-purple-400'
-                    : event.status === 'scheduled' ? 'bg-blue-500/20 border-blue-500/40 text-blue-400'
-                    : event.status === 'completed' ? 'bg-zinc-700/40 border-zinc-600 text-zinc-400'
-                    : 'bg-zinc-800 border-zinc-700 text-zinc-400'
-                  }`}>{event.status}</span>
-                </div>
+        <button
+          onClick={() => setEventSubTab('voting')}
+          className={`px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
+            eventSubTab === 'voting'
+              ? 'bg-purple-600 text-white shadow-md'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+          }`}
+        >
+          <span>🗳️</span>
+          <span>صناديق وجولات التصويت ({activities.votingRounds.length})</span>
+        </button>
 
-                {event.theme && (
-                  <p className="text-xs text-[#E1C58B] mt-1 font-semibold line-clamp-1">
-                    🎨 الهوية: {event.theme}
-                  </p>
-                )}
+        <button
+          onClick={() => setEventSubTab('competitions')}
+          className={`px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
+            eventSubTab === 'competitions'
+              ? 'bg-[#087C7B] text-white shadow-md'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+          }`}
+        >
+          <span>🏆</span>
+          <span>المسابقات الكبرى ({activities.competitions.length})</span>
+        </button>
 
-                <p className="text-[11px] text-zinc-500 font-mono mt-1">
-                  المعرف: {event.slug || event.id}
-                </p>
-              </div>
+        <button
+          onClick={() => setEventSubTab('awards')}
+          className={`px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
+            eventSubTab === 'awards'
+              ? 'bg-yellow-600 text-white shadow-md'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+          }`}
+        >
+          <span>🏅</span>
+          <span>الشهادات والجوائز ({activities.awards.length})</span>
+        </button>
+      </div>
 
-              {/* Action Buttons: Edit, Delete, View */}
-              <div className="pt-3 border-t border-zinc-800/80 flex items-center justify-between gap-2">
-                <a
-                  href={`/events/${event.slug || event.id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-[#087C7B] hover:text-[#0AA3A2] font-semibold flex items-center gap-1"
-                >
-                  <span>عرض الصفحة</span>
-                  <span>↗</span>
-                </a>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => handleOpenEdit(event)}
-                    className="px-3 py-1 rounded-lg bg-[#C5A15B]/15 hover:bg-[#C5A15B]/30 text-[#E1C58B] border border-[#C5A15B]/30 text-xs font-bold transition-all flex items-center gap-1"
-                    title="تعديل بيانات الكرنفال"
-                  >
-                    <span>✏️</span>
-                    <span>تعديل</span>
-                  </button>
-
-                  <button
-                    onClick={() => handleDeleteEvent(event)}
-                    className="px-3 py-1 rounded-lg bg-red-900/20 hover:bg-red-800/40 text-red-400 border border-red-500/30 text-xs font-bold transition-all flex items-center gap-1"
-                    title="حذف الكرنفال نهائياً"
-                  >
-                    <span>🗑️</span>
-                    <span>حذف</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
+      {/* Loading Spinner */}
+      {loading && (
+        <div className="flex justify-center py-10">
+          <div className="w-8 h-8 rounded-full border-4 border-[#C5A15B]/30 border-t-[#C5A15B] animate-spin" />
         </div>
-      </div>
+      )}
+
+      {/* ── TAB 1: EVENTS LIST ── */}
+      {!loading && eventSubTab === 'events' && (
+        <div>
+          <h3 className="text-lg font-bold text-zinc-200 mb-4 flex items-center justify-between">
+            <span>الكرنفالات والفعاليات المسجلة ({events.length})</span>
+            <button onClick={refreshAll} className="text-xs text-[#087C7B] hover:underline flex items-center gap-1">
+              <span>تحديث البيانات ⟳</span>
+            </button>
+          </h3>
+
+          {events.length === 0 && (
+            <div className="text-center py-12 text-zinc-500 bg-[#101726] rounded-2xl border border-zinc-800">
+              <p className="text-4xl mb-3">🎪</p>
+              <p className="text-base text-zinc-300 font-bold">لا توجد فعاليات مسجلة حالياً</p>
+              <p className="text-sm mt-1">اضغط على زر إنشاء فعالية لبدء أول كرنفال واحتفال في المنصة.</p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {events.map((event) => (
+              <div
+                key={event.id || event.slug}
+                className="bg-[#121A2A] border border-[#223048] rounded-2xl p-4 space-y-3 hover:border-[#C5A15B]/50 transition-all shadow-lg flex flex-col justify-between"
+              >
+                <div>
+                  <div className="relative">
+                    <img
+                      src={
+                        event.image_url ||
+                        'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=600&q=80'
+                      }
+                      alt={event.title_ar}
+                      className="w-full h-36 object-cover rounded-xl mb-3 border border-white/5"
+                    />
+                    {event.is_featured && (
+                      <span className="absolute top-2 right-2 bg-gradient-to-r from-amber-500 to-yellow-600 text-black text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-md">
+                        🌟 مميز في الرئيسية
+                      </span>
+                    )}
+                    {event.event_type && (
+                      <span className="absolute bottom-2 right-2 bg-black/70 backdrop-blur-sm text-zinc-300 text-[10px] font-bold px-2 py-0.5 rounded-md border border-white/10">
+                        {event.event_type}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="font-bold text-base text-white leading-snug line-clamp-2">{event.title_ar}</h4>
+                    <span
+                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${
+                        event.status === 'active'
+                          ? 'bg-green-500/20 border-green-500/40 text-green-400'
+                          : event.status === 'voting_open'
+                          ? 'bg-purple-500/20 border-purple-500/40 text-purple-400'
+                          : event.status === 'scheduled'
+                          ? 'bg-blue-500/20 border-blue-500/40 text-blue-400'
+                          : event.status === 'completed'
+                          ? 'bg-zinc-700/40 border-zinc-600 text-zinc-400'
+                          : 'bg-zinc-800 border-zinc-700 text-zinc-400'
+                      }`}
+                    >
+                      {event.status}
+                    </span>
+                  </div>
+
+                  {event.theme && (
+                    <p className="text-xs text-[#E1C58B] mt-1 font-semibold line-clamp-1">
+                      🎨 الهوية: {event.theme}
+                    </p>
+                  )}
+
+                  <p className="text-[11px] text-zinc-500 font-mono mt-1">
+                    المعرف: {event.slug || event.id}
+                  </p>
+                </div>
+
+                {/* Action Buttons: Edit, Delete, View */}
+                <div className="pt-3 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                  <a
+                    href={`/events/${event.slug || event.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs text-[#087C7B] hover:text-[#0AA3A2] font-semibold flex items-center gap-1"
+                  >
+                    <span>عرض الصفحة</span>
+                    <span>↗</span>
+                  </a>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleOpenEdit(event)}
+                      className="px-3 py-1 rounded-lg bg-[#C5A15B]/15 hover:bg-[#C5A15B]/30 text-[#E1C58B] border border-[#C5A15B]/30 text-xs font-bold transition-all flex items-center gap-1"
+                      title="تعديل بيانات الكرنفال"
+                    >
+                      <span>✏️</span>
+                      <span>تعديل</span>
+                    </button>
+
+                    <button
+                      onClick={() => handleDeleteEvent(event)}
+                      className="px-3 py-1 rounded-lg bg-red-900/20 hover:bg-red-800/40 text-red-400 border border-red-500/30 text-xs font-bold transition-all flex items-center gap-1"
+                      title="حذف الكرنفال نهائياً"
+                    >
+                      <span>🗑️</span>
+                      <span>حذف</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── TAB 2: VOTING ROUNDS LIST (with edit & add options) ── */}
+      {!loading && eventSubTab === 'voting' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-purple-300 flex items-center gap-2">
+                <span>🗳️</span>
+                <span>صناديق وجولات التصويت الجماهيري ({activities.votingRounds.length})</span>
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                يمكنك تعديل أي جولة تصويت قائمة، إضافة خيارات ومرشحين جدد، أو تغيير حالة الجولة وفتحها/إغلاقها.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setShowCreateVoting(true)}
+                className="px-3.5 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-md"
+              >
+                <span>+ فتح جولة جديدة</span>
+              </button>
+              <button onClick={refreshAll} className="text-xs text-[#087C7B] hover:underline">
+                تحديث ⟳
+              </button>
+            </div>
+          </div>
+
+          {activities.votingRounds.length === 0 ? (
+            <div className="text-center py-12 text-zinc-500 bg-[#101726] rounded-2xl border border-zinc-800">
+              <p className="text-4xl mb-3">🗳️</p>
+              <p className="text-base text-zinc-300 font-bold">لا توجد جولات تصويت مفتوحة حالياً</p>
+              <p className="text-sm mt-1">اضغط على زر "+ فتح جولة تصويت" لإطلاق أول جولة اقتراع جماهيري.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {activities.votingRounds.map((round) => {
+                const noms: any[] = round.nominees || round.metadata?.nominees || [];
+                const isOpen = round.status === 'open' || round.metadata?.status === 'open';
+                const roundTitle = round.title_ar || round.metadata?.title_ar || 'جولة تصويت';
+
+                return (
+                  <div
+                    key={round.id || round.roundId}
+                    className="p-5 rounded-2xl bg-[#121A2A] border border-purple-500/20 hover:border-purple-500/40 transition-all flex flex-col justify-between space-y-4 shadow-lg"
+                  >
+                    <div>
+                      {/* Top row badges */}
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                            isOpen
+                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                              : 'bg-zinc-700/40 border-zinc-600 text-zinc-400'
+                          }`}
+                        >
+                          {isOpen ? '🟢 مفتوح للتصويت الحي' : '🔴 مغلق ومكتمل'}
+                        </span>
+
+                        <span className="text-[11px] text-zinc-400 bg-white/5 border border-white/10 px-2.5 py-0.5 rounded-full font-mono">
+                          {round.totalVotes || 0} صوت مسجل
+                        </span>
+                      </div>
+
+                      {/* Title */}
+                      <h4 className="text-base font-black text-white leading-snug">{roundTitle}</h4>
+                      {round.title_en && (
+                        <p className="text-[11px] text-zinc-400 font-mono mt-0.5">{round.title_en}</p>
+                      )}
+
+                      {/* Event tag */}
+                      <div className="mt-2 text-[11px] text-[#C5A15B] font-semibold">
+                        الفعالية المرتبطة: <span className="text-zinc-300">{round.eventId || 'عام'}</span>
+                      </div>
+
+                      {/* Nominees preview */}
+                      <div className="mt-3">
+                        <span className="text-[11px] text-zinc-400 font-bold block mb-1.5">
+                          الخيارات والمرشحون ({noms.length}):
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {noms.slice(0, 6).map((nom: any, ni: number) => {
+                            const name = typeof nom === 'string' ? nom : nom.name || nom.title || 'مرشح';
+                            return (
+                              <span
+                                key={ni}
+                                className="px-2.5 py-1 rounded-lg bg-purple-950/50 border border-purple-500/30 text-purple-200 text-xs font-semibold"
+                              >
+                                {name}
+                              </span>
+                            );
+                          })}
+                          {noms.length > 6 && (
+                            <span className="px-2 py-0.5 rounded-lg bg-zinc-800 text-zinc-400 text-xs font-bold">
+                              +{noms.length - 6} المزيد
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bottom action buttons */}
+                    <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-2">
+                      <a
+                        href={`/voting/${round.id || round.roundId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-purple-400 hover:text-purple-300 font-bold flex items-center gap-1"
+                      >
+                        <span>فتح صفحة التصويت</span>
+                        <span>↗</span>
+                      </a>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleOpenEditVoting(round)}
+                          className="px-3 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition-all flex items-center gap-1 shadow-sm"
+                          title="تعديل جولة التصويت وإضافة خيارات"
+                        >
+                          <span>✏️</span>
+                          <span>تعديل وإضافة خيارات</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleDeleteVoting(round)}
+                          className="px-2.5 py-1.5 rounded-xl bg-red-900/20 hover:bg-red-800/40 text-red-400 border border-red-500/30 text-xs font-bold transition-all flex items-center gap-1"
+                          title="حذف جولة التصويت"
+                        >
+                          <span>🗑️</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── TAB 3: COMPETITIONS LIST (with edit) ── */}
+      {!loading && eventSubTab === 'competitions' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-[#087C7B] flex items-center gap-2">
+                <span>🏆</span>
+                <span>المسابقات والجوائز الرسمية ({activities.competitions.length})</span>
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                إدارة وتعديل مسابقات الكرنفال، ضبط الجوائز والشروط، ومتابعة تواريخ الإطلاق والتقييم.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setShowCreateComp(true)}
+                className="px-3.5 py-1.5 bg-[#087C7B] hover:bg-[#0AA3A2] text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-md"
+              >
+                <span>+ إضافة مسابقة جديدة</span>
+              </button>
+              <button onClick={refreshAll} className="text-xs text-[#087C7B] hover:underline">
+                تحديث ⟳
+              </button>
+            </div>
+          </div>
+
+          {activities.competitions.length === 0 ? (
+            <div className="text-center py-12 text-zinc-500 bg-[#101726] rounded-2xl border border-zinc-800">
+              <p className="text-4xl mb-3">🏆</p>
+              <p className="text-base text-zinc-300 font-bold">لا توجد مسابقات مسجلة حالياً</p>
+              <p className="text-sm mt-1">اضغط على زر "+ إضافة مسابقة" لبدء أول منافسة إبداعية في الفعالية.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {activities.competitions.map((comp) => {
+                const compName = comp.name_ar || comp.title_ar || 'مسابقة حكاياتي';
+                const status = comp.status || 'active';
+
+                return (
+                  <div
+                    key={comp.id || comp.compId}
+                    className="p-5 rounded-2xl bg-[#121A2A] border border-[#087C7B]/30 hover:border-[#087C7B]/50 transition-all flex flex-col justify-between space-y-4 shadow-lg"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                            status === 'active'
+                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                              : 'bg-zinc-700/40 border-zinc-600 text-zinc-400'
+                          }`}
+                        >
+                          {status === 'active' ? '🟢 نشطة ومتاحة للتقديم' : status}
+                        </span>
+
+                        {comp.category && (
+                          <span className="text-[11px] text-zinc-300 bg-white/5 border border-white/10 px-2.5 py-0.5 rounded-full">
+                            الفئة: {comp.category}
+                          </span>
+                        )}
+                      </div>
+
+                      <h4 className="text-base font-black text-white leading-snug">{compName}</h4>
+                      {comp.name_en && (
+                        <p className="text-[11px] text-zinc-400 font-mono mt-0.5">{comp.name_en}</p>
+                      )}
+
+                      {comp.description_ar && (
+                        <p className="text-xs text-zinc-300 mt-2 line-clamp-2 leading-relaxed">
+                          {comp.description_ar}
+                        </p>
+                      )}
+
+                      {comp.prizes && (
+                        <div className="mt-2 text-xs text-[#E1C58B] font-semibold">
+                          🎁 الجوائز: <span className="text-zinc-200">{comp.prizes}</span>
+                        </div>
+                      )}
+
+                      {comp.submission_deadline && (
+                        <div className="mt-1 text-[11px] text-zinc-400 font-mono">
+                          آخر موعد: {comp.submission_deadline}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-zinc-500 font-mono">
+                        المعرف: {comp.id || comp.compId}
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleOpenEditComp(comp)}
+                          className="px-3 py-1.5 rounded-xl bg-[#087C7B]/20 hover:bg-[#087C7B]/40 text-[#0AA3A2] border border-[#087C7B]/40 text-xs font-bold transition-all flex items-center gap-1 shadow-sm"
+                          title="تعديل المسابقة"
+                        >
+                          <span>✏️</span>
+                          <span>تعديل</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleDeleteComp(comp)}
+                          className="px-2.5 py-1.5 rounded-xl bg-red-900/20 hover:bg-red-800/40 text-red-400 border border-red-500/30 text-xs font-bold transition-all flex items-center gap-1"
+                          title="حذف المسابقة"
+                        >
+                          <span>🗑️</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── TAB 4: AWARDS LIST ── */}
+      {!loading && eventSubTab === 'awards' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-yellow-300 flex items-center gap-2">
+                <span>🏅</span>
+                <span>الشهادات والجوائز المعتمدة ({activities.awards.length})</span>
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                قائمة الشهادات الرسمية الموثقة والصادرة للفائزين والمشاركين في الفعاليات.
+              </p>
+            </div>
+            <button onClick={refreshAll} className="text-xs text-[#087C7B] hover:underline">
+              تحديث ⟳
+            </button>
+          </div>
+
+          {activities.awards.length === 0 ? (
+            <div className="text-center py-12 text-zinc-500 bg-[#101726] rounded-2xl border border-zinc-800">
+              <p className="text-4xl mb-3">🏅</p>
+              <p className="text-base text-zinc-300 font-bold">لم تصدر أي شهادات أو جوائز بعد</p>
+              <p className="text-sm mt-1">اضغط على زر "إصدار جائزة / شهادة" لمنح الفائزين دروعهم المعتمدة.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {activities.awards.map((award) => (
+                <div
+                  key={award.id || award.certId}
+                  className="p-4 rounded-2xl bg-[#121A2A] border border-yellow-500/30 space-y-2 shadow-lg"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="font-extrabold text-white text-sm">{award.winner_name}</h4>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-yellow-500/20 text-yellow-300 border border-yellow-500/40">
+                      {award.rank || 'فائز'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-yellow-200/90 font-semibold">{award.award_title}</p>
+                  {award.work_title && (
+                    <p className="text-xs text-zinc-300">العمل: {award.work_title}</p>
+                  )}
+                  <div className="pt-2 border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-500 font-mono">
+                    <span>رقم الشهادة: {award.certId || award.id}</span>
+                    <a
+                      href={`/awards/${award.certId || award.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#087C7B] hover:underline"
+                    >
+                      معاينة ↗
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── CREATE EVENT MODAL ── */}
       {showCreateEvent && (
@@ -643,7 +1202,7 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
         <div className={modalCls}>
           <div className={modalBoxCls}>
             <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-[#162235] shrink-0">
-              <h3 className="text-lg font-bold text-[#087C7B]">🏆 إضافة مسابقة</h3>
+              <h3 className="text-lg font-bold text-[#087C7B]">🏆 إضافة مسابقة جديدة</h3>
               <button onClick={() => setShowCreateComp(false)} className="text-zinc-400 hover:text-white text-xl leading-none">×</button>
             </div>
             <form onSubmit={handleCreateComp} className="overflow-y-auto">
@@ -658,9 +1217,9 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                 <div><label className={labelCls}>الوصف</label><textarea rows={3} className={inputCls} value={compForm.description_ar} onChange={e => setCompForm(f => ({ ...f, description_ar: e.target.value }))} /></div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div><label className={labelCls}>الفئة</label><input className={inputCls} value={compForm.category} onChange={e => setCompForm(f => ({ ...f, category: e.target.value }))} placeholder="رواية / كوميكس / رسم..." /></div>
-                  <div><label className={labelCls}>الجوائز</label><input className={inputCls} value={compForm.prizes} onChange={e => setCompForm(f => ({ ...f, prizes: e.target.value }))} /></div>
+                  <div><label className={labelCls}>الجوائز</label><input className={inputCls} value={compForm.prizes} onChange={e => setCompForm(f => ({ ...f, prizes: e.target.value }))} placeholder="دروع تذكارية، جوائز نقدية..." /></div>
                   <div><label className={labelCls}>بداية التقديم</label><input type="date" className={inputCls} value={compForm.start_date} onChange={e => setCompForm(f => ({ ...f, start_date: e.target.value }))} dir="ltr" /></div>
-                  <div><label className={labelCls}>آخر موعد</label><input type="date" className={inputCls} value={compForm.end_date} onChange={e => setCompForm(f => ({ ...f, end_date: e.target.value }))} dir="ltr" /></div>
+                  <div><label className={labelCls}>آخر موعد للتقديم</label><input type="date" className={inputCls} value={compForm.end_date} onChange={e => setCompForm(f => ({ ...f, end_date: e.target.value }))} dir="ltr" /></div>
                 </div>
               </div>
               <div className="px-6 py-4 border-t border-zinc-800 bg-[#162235] flex items-center justify-end gap-3 shrink-0">
@@ -672,12 +1231,122 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
         </div>
       )}
 
+      {/* ── EDIT COMPETITION MODAL ── */}
+      {showEditComp && editingComp && (
+        <div className={modalCls}>
+          <div className={modalBoxCls}>
+            <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-[#162235] shrink-0">
+              <h3 className="text-lg font-bold text-[#087C7B] flex items-center gap-2">
+                <span>✏️</span>
+                <span>تعديل المسابقة: {editingComp.name_ar || editingComp.title_ar}</span>
+              </h3>
+              <button onClick={() => setShowEditComp(false)} className="text-zinc-400 hover:text-white text-xl leading-none">×</button>
+            </div>
+            <form onSubmit={handleUpdateComp} className="overflow-y-auto">
+              <div className="p-6 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className={labelCls}>عنوان المسابقة بالعربية *</label>
+                    <input
+                      required
+                      className={inputCls}
+                      value={editCompForm.name_ar}
+                      onChange={e => setEditCompForm(f => ({ ...f, name_ar: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>العنوان بالإنجليزية</label>
+                    <input
+                      className={inputCls}
+                      value={editCompForm.name_en}
+                      onChange={e => setEditCompForm(f => ({ ...f, name_en: e.target.value }))}
+                      dir="ltr"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className={labelCls}>الفئة (Category)</label>
+                    <input
+                      className={inputCls}
+                      value={editCompForm.category}
+                      onChange={e => setEditCompForm(f => ({ ...f, category: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>حالة المسابقة</label>
+                    <select
+                      className={inputCls}
+                      value={editCompForm.status}
+                      onChange={e => setEditCompForm(f => ({ ...f, status: e.target.value }))}
+                    >
+                      <option value="active">🟢 نشطة ومفتوحة للتقديم (Active)</option>
+                      <option value="judging">🟡 قيد الفرز والتحكيم (Judging)</option>
+                      <option value="completed">⚫ مكتملة ومنتهية (Completed)</option>
+                      <option value="closed">🔴 مغلقة (Closed)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className={labelCls}>الوصف الترويجي</label>
+                  <textarea
+                    rows={3}
+                    className={inputCls}
+                    value={editCompForm.description_ar}
+                    onChange={e => setEditCompForm(f => ({ ...f, description_ar: e.target.value }))}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className={labelCls}>الجوائز والمكافآت</label>
+                    <input
+                      className={inputCls}
+                      value={editCompForm.prizes}
+                      onChange={e => setEditCompForm(f => ({ ...f, prizes: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>آخر موعد للتقديم (Deadline)</label>
+                    <input
+                      type="date"
+                      className={inputCls}
+                      value={editCompForm.submission_deadline}
+                      onChange={e => setEditCompForm(f => ({ ...f, submission_deadline: e.target.value }))}
+                      dir="ltr"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className={labelCls}>الشروط والأحكام الفنية</label>
+                  <textarea
+                    rows={2}
+                    className={inputCls}
+                    value={editCompForm.rules}
+                    onChange={e => setEditCompForm(f => ({ ...f, rules: e.target.value }))}
+                  />
+                </div>
+              </div>
+              <div className="px-6 py-4 border-t border-zinc-800 bg-[#162235] flex items-center justify-end gap-3 shrink-0">
+                <button type="button" onClick={() => setShowEditComp(false)} className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-sm font-semibold">إلغاء</button>
+                <button type="submit" disabled={submitting} className="px-6 py-2 rounded-xl bg-[#087C7B] hover:bg-[#0AA3A2] text-white text-sm font-bold shadow-lg disabled:opacity-50">
+                  {submitting ? '⏳ جاري الحفظ...' : '💾 حفظ تعديلات المسابقة'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* ── CREATE VOTING MODAL ── */}
       {showCreateVoting && (
         <div className={modalCls}>
           <div className={modalBoxCls}>
             <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-[#162235] shrink-0">
-              <h3 className="text-lg font-bold text-purple-300">🗳️ فتح جولة تصويت</h3>
+              <h3 className="text-lg font-bold text-purple-300">🗳️ فتح جولة تصويت جديدة</h3>
               <button onClick={() => setShowCreateVoting(false)} className="text-zinc-400 hover:text-white text-xl leading-none">×</button>
             </div>
             <form onSubmit={handleCreateVoting} className="overflow-y-auto">
@@ -688,21 +1357,200 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                     {events.map(ev => <option key={ev.id} value={ev.id}>{ev.title_ar}</option>)}
                   </select>
                 </div>
-                <div><label className={labelCls}>عنوان جولة التصويت *</label><input required className={inputCls} value={votingForm.title_ar} onChange={e => setVotingForm(f => ({ ...f, title_ar: e.target.value }))} /></div>
-                <div>
-                  <label className={labelCls}>المرشحون</label>
+                <div><label className={labelCls}>عنوان جولة التصويت بالعربية *</label><input required className={inputCls} value={votingForm.title_ar} onChange={e => setVotingForm(f => ({ ...f, title_ar: e.target.value }))} placeholder="مثال: جائزة أفضل دار نشر 2026" /></div>
+                
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className={labelCls}>المرشحون والخيارات المتاحة ({votingForm.nominees.length})</label>
+                    <button
+                      type="button"
+                      onClick={() => setVotingForm(f => ({ ...f, nominees: [...f.nominees, { name: '', description: '' }] }))}
+                      className="px-3 py-1 bg-purple-600/20 border border-purple-500/40 text-purple-300 rounded-lg text-xs font-bold hover:bg-purple-600 hover:text-white transition-all flex items-center gap-1"
+                    >
+                      <span>+ إضافة مرشح</span>
+                    </button>
+                  </div>
                   {votingForm.nominees.map((n, i) => (
-                    <div key={i} className="flex gap-2 mb-2">
-                      <input className={inputCls + ' flex-1'} value={n.name} onChange={e => setVotingForm(f => { const noms = [...f.nominees]; noms[i] = { ...noms[i], name: e.target.value }; return { ...f, nominees: noms }; })} placeholder={`المرشح ${i + 1}`} />
-                      <button type="button" onClick={() => setVotingForm(f => ({ ...f, nominees: f.nominees.filter((_, j) => j !== i) }))} className="text-red-400 hover:text-red-300 text-lg px-2">×</button>
+                    <div key={i} className="flex gap-2">
+                      <input
+                        required
+                        className={inputCls + ' flex-1'}
+                        value={n.name}
+                        onChange={e => {
+                          const noms = [...votingForm.nominees];
+                          noms[i] = { ...noms[i], name: e.target.value };
+                          setVotingForm(f => ({ ...f, nominees: noms }));
+                        }}
+                        placeholder={`اسم المرشح ${i + 1}`}
+                      />
+                      {votingForm.nominees.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setVotingForm(f => ({ ...f, nominees: f.nominees.filter((_, j) => j !== i) }))}
+                          className="text-red-400 hover:text-red-300 text-sm px-3 bg-red-900/20 rounded-xl"
+                        >
+                          ✕
+                        </button>
+                      )}
                     </div>
                   ))}
-                  <button type="button" onClick={() => setVotingForm(f => ({ ...f, nominees: [...f.nominees, { name: '', description: '' }] }))} className="text-sm text-[#087C7B] underline mt-1">+ إضافة مرشح</button>
                 </div>
               </div>
               <div className="px-6 py-4 border-t border-zinc-800 bg-[#162235] flex items-center justify-end gap-3 shrink-0">
                 <button type="button" onClick={() => setShowCreateVoting(false)} className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-sm font-semibold">إلغاء</button>
-                <button type="submit" disabled={submitting} className="px-6 py-2 rounded-xl bg-purple-700 text-white text-sm font-bold disabled:opacity-50">{submitting ? '⏳' : '🗳️ فتح التصويت'}</button>
+                <button type="submit" disabled={submitting} className="px-6 py-2 rounded-xl bg-purple-700 hover:bg-purple-600 text-white text-sm font-bold shadow-lg disabled:opacity-50">{submitting ? '⏳' : '🗳️ فتح التصويت'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── EDIT VOTING ROUND MODAL (with add & edit options) ── */}
+      {showEditVoting && editingVotingRound && (
+        <div className={modalCls}>
+          <div className={modalBoxCls}>
+            <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-[#162235] shrink-0">
+              <h3 className="text-lg font-bold text-purple-300 flex items-center gap-2">
+                <span>✏️</span>
+                <span>تعديل جولة التصويت وإضافة خيارات</span>
+              </h3>
+              <button onClick={() => setShowEditVoting(false)} className="text-zinc-400 hover:text-white text-xl leading-none">×</button>
+            </div>
+            <form onSubmit={handleUpdateVoting} className="overflow-y-auto">
+              <div className="p-6 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className={labelCls}>عنوان جولة التصويت بالعربية *</label>
+                    <input
+                      required
+                      className={inputCls}
+                      value={editVotingForm.title_ar}
+                      onChange={e => setEditVotingForm(f => ({ ...f, title_ar: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>العنوان بالإنجليزية</label>
+                    <input
+                      className={inputCls}
+                      value={editVotingForm.title_en}
+                      onChange={e => setEditVotingForm(f => ({ ...f, title_en: e.target.value }))}
+                      dir="ltr"
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>حالة الجولة (Status)</label>
+                    <select
+                      className={inputCls}
+                      value={editVotingForm.status}
+                      onChange={e => setEditVotingForm(f => ({ ...f, status: e.target.value }))}
+                    >
+                      <option value="open">🟢 مفتوح للتصويت الحي (Open)</option>
+                      <option value="closed">🔴 مغلق ومكتمل (Closed)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelCls}>ظهور النتائج للجمهور (Visibility)</label>
+                    <select
+                      className={inputCls}
+                      value={editVotingForm.visibility}
+                      onChange={e => setEditVotingForm(f => ({ ...f, visibility: e.target.value }))}
+                    >
+                      <option value="live">مباشر ومفتوح (Live Results)</option>
+                      <option value="hidden_until_close">مخفي حتى إغلاق التصويت (Hidden Until Close)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Nominees & Options Editor */}
+                <div className="space-y-3 pt-2 border-t border-zinc-800">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <label className="block text-sm font-bold text-[#E1C58B]">
+                        المرشحون والخيارات المتاحة ({editVotingForm.nominees.length})
+                      </label>
+                      <p className="text-[11px] text-zinc-400">
+                        يمكنك تعديل أسماء الخيارات القائمة أو إضافة خيارات جديدة بالأسفل.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditVotingForm(f => ({
+                          ...f,
+                          nominees: [...f.nominees, { name: '', description: '' }],
+                        }))
+                      }
+                      className="px-3 py-1.5 bg-purple-600/25 border border-purple-500/40 text-purple-200 rounded-xl text-xs font-bold hover:bg-purple-600 hover:text-white transition-all flex items-center gap-1 shadow-sm"
+                    >
+                      <span>+ إضافة خيار جديد</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                    {editVotingForm.nominees.map((n, i) => (
+                      <div
+                        key={i}
+                        className="p-3 bg-[#0B1320] rounded-xl border border-zinc-800 space-y-2 hover:border-purple-500/30 transition-all"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-purple-300">الخيار {i + 1}</span>
+                          {editVotingForm.nominees.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditVotingForm(f => ({
+                                  ...f,
+                                  nominees: f.nominees.filter((_, j) => j !== i),
+                                }))
+                              }
+                              className="text-red-400 hover:text-red-300 text-xs px-2 py-0.5 rounded bg-red-900/20"
+                            >
+                              حذف الخيار
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          required
+                          className={inputCls}
+                          value={n.name}
+                          onChange={e => {
+                            const copy = [...editVotingForm.nominees];
+                            copy[i] = { ...copy[i], name: e.target.value };
+                            setEditVotingForm(f => ({ ...f, nominees: copy }));
+                          }}
+                          placeholder="اسم المرشح أو الخيار (مثال: دار زحمة كتاب)"
+                        />
+                        <input
+                          className={inputCls + ' text-xs'}
+                          value={n.description || ''}
+                          onChange={e => {
+                            const copy = [...editVotingForm.nominees];
+                            copy[i] = { ...copy[i], description: e.target.value };
+                            setEditVotingForm(f => ({ ...f, nominees: copy }));
+                          }}
+                          placeholder="الوصف الترويجي أو نبذة عن هذا الخيار (اختياري)"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-6 py-4 border-t border-zinc-800 bg-[#162235] flex items-center justify-end gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowEditVoting(false)}
+                  className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm font-semibold"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-6 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-sm font-extrabold shadow-lg disabled:opacity-50 transition-all"
+                >
+                  {submitting ? '⏳ جاري الحفظ...' : '💾 حفظ التعديلات وإضافة الخيارات'}
+                </button>
               </div>
             </form>
           </div>

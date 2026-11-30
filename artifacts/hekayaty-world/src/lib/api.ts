@@ -636,16 +636,45 @@ export const api = {
   async adminListEvents(): Promise<any[]> {
     return safeFetch<any[]>(`${BASE_URL}/events`, {}, []);
   },
+  async adminGetEventActivities(): Promise<{ votingRounds: any[]; competitions: any[]; awards: any[] }> {
+    return safeFetch<{ votingRounds: any[]; competitions: any[]; awards: any[] }>(
+      `${BASE_URL}/admin/events/activities`,
+      {},
+      { votingRounds: [], competitions: [], awards: [] }
+    );
+  },
+  async adminCreateVotingRound(eventId: string, data: any): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/admin/events/${eventId}/voting-rounds`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+  async adminUpdateVotingRound(roundId: string, data: any): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/admin/events/voting-rounds/${roundId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+  async adminDeleteVotingRound(roundId: string): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/admin/events/voting-rounds/${roundId}`, {
+      method: 'DELETE',
+    });
+  },
   async adminCreateCompetition(eventId: string, data: any): Promise<any> {
     return safeFetch<any>(`${BASE_URL}/admin/events/${eventId}/competitions`, {
       method: 'POST',
       body: JSON.stringify(data),
     });
   },
-  async adminCreateVotingRound(eventId: string, data: any): Promise<any> {
-    return safeFetch<any>(`${BASE_URL}/admin/events/${eventId}/voting-rounds`, {
-      method: 'POST',
+  async adminUpdateCompetition(compId: string, data: any): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/admin/events/competitions/${compId}`, {
+      method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  },
+  async adminDeleteCompetition(compId: string): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/admin/events/competitions/${compId}`, {
+      method: 'DELETE',
     });
   },
   async adminIssueAward(eventId: string, data: any): Promise<any> {
