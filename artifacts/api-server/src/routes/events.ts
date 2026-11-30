@@ -301,7 +301,7 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
     if (authHeader && authHeader.startsWith('Bearer ')) {
       try {
         const token = authHeader.replace('Bearer ', '');
-        const { data: userData } = await supabaseAnon.auth.getUser(token);
+        const { data: userData } = await supabaseAdmin.auth.getUser(token);
         if (userData?.user) {
           const userVote = roundVotes.find((v) => v.user_id === userData.user.id);
           if (userVote) {
