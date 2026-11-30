@@ -586,8 +586,14 @@ export const api = {
       body: JSON.stringify(data),
     });
   },
+  async getVotingRound(roundId: string): Promise<any | null> {
+    return safeFetch<any>(`${BASE_URL}/events/voting-rounds/${roundId}`, {}, null);
+  },
   async castVote(slug: string, roundId: string, optionId: string): Promise<any> {
-    return safeFetch<any>(`${BASE_URL}/events/${slug}/voting/${roundId}/vote`, {
+    const url = slug && slug !== 'general'
+      ? `${BASE_URL}/events/${slug}/voting/${roundId}/vote`
+      : `${BASE_URL}/events/voting-rounds/${roundId}/vote`;
+    return safeFetch<any>(url, {
       method: 'POST',
       body: JSON.stringify({ optionId }),
     });

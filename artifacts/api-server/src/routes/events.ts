@@ -243,6 +243,93 @@ eventsRouter.get('/awards/verify/:certId', async (req, res) => {
   }
 });
 
+// GET /api/events/voting-rounds/:roundId — Direct lookup of a voting round
+eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
+  try {
+    const { roundId } = req.params;
+
+    // Retrieve the voting round from audit_logs
+    const { data: logs, error: logErr } = await supabaseAdmin
+      .from('audit_logs')
+      .select('*')
+      .eq('resource_type', 'voting_round')
+      .eq('resource_id', roundId)
+      .limit(1);
+
+    let roundLog = logs?.[0];
+
+    // Fallback: search in all voting_round logs
+    if (!roundLog) {
+      const { data: metaLogs } = await supabaseAdmin
+        .from('audit_logs')
+        .select('*')
+        .eq('resource_type', 'voting_round')
+        .order('created_at', { ascending: false });
+
+      roundLog = (metaLogs || []).find(
+        (l) => l.resource_id === roundId || l.metadata?.roundId === roundId
+      );
+    }
+
+    if (!roundLog) {
+      return res.status(404).json({ error: 'جولة التصويت غير موجودة أو لم تبدأ بعد.' });
+    }
+
+    // Fetch all votes for this round
+    const { data: voteLogs } = await supabaseAdmin
+      .from('audit_logs')
+      .select('*')
+      .eq('resource_type', 'vote')
+      .eq('resource_id', roundId);
+
+    const roundVotes = voteLogs || [];
+    const tally: Record<string, number> = {};
+    const uniqueVoters = new Set<string>();
+
+    roundVotes.forEach((v) => {
+      if (v.user_id) uniqueVoters.add(v.user_id);
+      const optId = v.metadata?.optionId;
+      if (optId) {
+        tally[optId] = (tally[optId] || 0) + 1;
+      }
+    });
+
+    // Check if the current requesting user has already voted
+    let userHasVoted = false;
+    let userVotedOption: string | null = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const token = authHeader.replace('Bearer ', '');
+        const { data: userData } = await supabaseAnon.auth.getUser(token);
+        if (userData?.user) {
+          const userVote = roundVotes.find((v) => v.user_id === userData.user.id);
+          if (userVote) {
+            userHasVoted = true;
+            userVotedOption = userVote.metadata?.optionId || null;
+          }
+        }
+      } catch {}
+    }
+
+    const roundData = {
+      id: roundLog.resource_id,
+      ...roundLog.metadata,
+      metadata: roundLog.metadata,
+      totalVotes: roundVotes.length,
+      uniqueVoters: uniqueVoters.size,
+      voteTally: tally,
+      hasVoted: userHasVoted,
+      userVotedOption,
+      createdAt: roundLog.created_at,
+    };
+
+    return res.json(roundData);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/events — List all events, carnivals & festivals
 eventsRouter.get('/', async (req, res) => {
   try {
@@ -408,8 +495,8 @@ eventsRouter.post('/:slug/competitions/:compId/submit', requireAuth, async (req:
   }
 });
 
-// POST /api/events/:slug/voting/:roundId/vote — Secure Anti-Fraud Voting
-eventsRouter.post('/:slug/voting/:roundId/vote', requireAuth, async (req: any, res) => {
+// Vote Handler — Secure Anti-Fraud Voting
+async function castVoteHandler(req: any, res: any) {
   try {
     const userId = req.user.id;
     const { roundId } = req.params;
@@ -454,7 +541,13 @@ eventsRouter.post('/:slug/voting/:roundId/vote', requireAuth, async (req: any, r
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
-});
+}
+
+// POST /api/events/voting-rounds/:roundId/vote
+eventsRouter.post('/voting-rounds/:roundId/vote', requireAuth, castVoteHandler);
+
+// POST /api/events/:slug/voting/:roundId/vote
+eventsRouter.post('/:slug/voting/:roundId/vote', requireAuth, castVoteHandler);
 
 // ---------------------------------------------------------------------------
 // 2. ADMIN EVENT & CARNIVAL MANAGEMENT STUDIO
