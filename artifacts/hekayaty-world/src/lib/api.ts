@@ -593,10 +593,31 @@ export const api = {
     const url = slug && slug !== 'general'
       ? `${BASE_URL}/events/${slug}/voting/${roundId}/vote`
       : `${BASE_URL}/events/voting-rounds/${roundId}/vote`;
-    return safeFetch<any>(url, {
+
+    // Use raw fetch so we can read the JSON body even on 409 (same-option / vote-change response)
+    const token = typeof window !== 'undefined' ? getAuthToken() : null;
+    const res = await fetch(url, {
       method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ optionId }),
     });
+
+    const data = await res.json().catch(() => ({}));
+
+    // 409 = "same option" — return the body so the caller can handle it gracefully
+    if (res.status === 409) return data;
+
+    if (!res.ok) {
+      const err: any = new Error(data?.error || data?.message || `API error: ${res.status}`);
+      Object.assign(err, data);
+      throw err;
+    }
+
+    return data;
   },
   async verifyCertificate(certId: string): Promise<any> {
     return safeFetch<any>(`${BASE_URL}/events/awards/verify/${certId}`, {}, null);

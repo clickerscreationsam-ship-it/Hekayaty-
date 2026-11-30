@@ -14,6 +14,8 @@ import {
   Sparkles,
   Users,
   ChevronLeft,
+  RefreshCw,
+  ArrowLeftRight,
 } from 'lucide-react';
 
 export default function VotingPage() {
@@ -29,6 +31,10 @@ export default function VotingPage() {
   const [userVotedOption, setUserVotedOption] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "change mode" — user clicked "تغيير صوتي", can now pick a different card
+  const [changeMode, setChangeMode] = useState(false);
+  // tracks whether the latest action was a vote change
+  const [wasChanged, setWasChanged] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
@@ -52,11 +58,11 @@ export default function VotingPage() {
           return;
         }
       } catch {
-        // Fallback to searching events if direct endpoint is unavailable
+        // Fallback to searching events if direct endpoint unavailable
       }
 
       try {
-        // 2. Search inside all events
+        // 2. Search inside all events (fallback)
         const events = await api.getEvents();
         let foundRound: any = null;
 
@@ -113,14 +119,35 @@ export default function VotingPage() {
   const status = round?.status || round?.metadata?.status || 'open';
   const isOpen = status === 'open';
   const nominees: any[] = round?.nominees || round?.metadata?.nominees || [];
-  const totalVotes = (round?.totalVotes || 0) + (voted && !round?.hasVoted ? 1 : 0);
+
+  // Live tally: optimistically adjust when user just voted/changed
+  const totalVotes = (() => {
+    const base = round?.totalVotes || 0;
+    if (!voted) return base;
+    // If user voted for the first time (not in original round data), add 1
+    if (!round?.hasVoted) return base + 1;
+    return base;
+  })();
+
   const voteTally: Record<string, number> = { ...(round?.voteTally || {}) };
-  if (voted && selected && !round?.hasVoted) {
-    voteTally[selected] = (voteTally[selected] || 0) + 1;
+  // Optimistic update: reflect user's fresh vote not yet in server tally
+  if (voted && !round?.hasVoted && userVotedOption) {
+    voteTally[userVotedOption] = (voteTally[userVotedOption] || 0) + 1;
+  }
+  // Optimistic update for vote change
+  if (voted && wasChanged && userVotedOption && round?.hasVoted) {
+    const prevOpt = round?.userVotedOption;
+    if (prevOpt && prevOpt !== userVotedOption) {
+      voteTally[prevOpt] = Math.max(0, (voteTally[prevOpt] || 0) - 1);
+      voteTally[userVotedOption] = (voteTally[userVotedOption] || 0) + 1;
+    }
   }
 
   const getNomineeId = (n: any) => String(n.id || n.name || n.title || '').trim();
   const getNomineeName = (n: any) => String(n.name || n.title || n.id || 'مرشح').trim();
+
+  // The card that is currently highlighted (selected to vote / already voted for)
+  const highlightedCard = changeMode ? selected : (voted ? userVotedOption : selected);
 
   const handleVote = async () => {
     if (!user) {
@@ -137,6 +164,15 @@ export default function VotingPage() {
       return;
     }
 
+    // Prevent submitting same option in change mode
+    if (changeMode && selected === userVotedOption) {
+      toast({
+        title: '🗳️ لا يوجد تغيير',
+        description: 'أنت بالفعل صوّتَّ لهذا المرشح. اختر مرشحاً مختلفاً إن أردت التعديل.',
+      });
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
 
@@ -144,23 +180,68 @@ export default function VotingPage() {
       const eventSlug = round?.eventSlug || round?.eventId || 'hekayaty-carnival-2026';
       const roundId = round?.id || slug;
 
-      await api.castVote(eventSlug, roundId, selected);
+      const result = await api.castVote(eventSlug, roundId, selected);
 
+      // Handle "same option" 409 from backend (extra safety)
+      if (result?.sameOption) {
+        toast({
+          title: '🗳️ اختيارك لم يتغير',
+          description: 'أنت بالفعل صوّتَّ لهذا المرشح في هذه الجولة.',
+        });
+        setChangeMode(false);
+        setSubmitting(false);
+        return;
+      }
+
+      const isChange = result?.isVoteChange || changeMode;
+      setWasChanged(isChange);
       setVoted(true);
       setUserVotedOption(selected);
+      setChangeMode(false);
+      setSelected(null);
+
       toast({
-        title: '✅ تم توثيق صوتك بنجاح!',
-        description: 'صوتك محمي ومسجل في صندوق الاقتراع الرسمي لكرنفال حكاياتي.',
+        title: isChange ? '✅ تم تعديل صوتك بنجاح!' : '✅ تم توثيق صوتك بنجاح!',
+        description: isChange
+          ? `تم تغيير صوتك إلى "${selected}" وسُجِّل رسمياً في صندوق الاقتراع.`
+          : 'صوتك محمي ومسجل في صندوق الاقتراع الرسمي لكرنفال حكاياتي.',
       });
     } catch (err: any) {
       const msg = err.message || 'حدث خطأ أثناء تسجيل صوتك';
-      setError(msg);
-      toast({ title: msg, variant: 'destructive' });
+
+      // Check if backend returned a "same option" response via error
+      if (err?.sameOption || msg.includes('لم يتغير') || msg.includes('بالفعل')) {
+        toast({
+          title: '🗳️ اختيارك لم يتغير',
+          description: 'أنت بالفعل صوّتَّ لهذا المرشح. اختر مرشحاً آخر إن أردت التعديل.',
+        });
+        setChangeMode(false);
+      } else {
+        setError(msg);
+        toast({ title: msg, variant: 'destructive' });
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
+  const enterChangeMode = () => {
+    setChangeMode(true);
+    setSelected(null);
+    setError(null);
+    toast({
+      title: '🔄 وضع تعديل الصوت مفعَّل',
+      description: 'اختر مرشحاً مختلفاً ثم اضغط على "تعديل صوتي" لتأكيد التغيير.',
+    });
+  };
+
+  const cancelChangeMode = () => {
+    setChangeMode(false);
+    setSelected(null);
+    setError(null);
+  };
+
+  // ── Loading ──────────────────────────────────────────────────────────────────
   if (loading) {
     return (
       <div className="min-h-screen bg-[#0E131F] flex flex-col items-center justify-center gap-4 text-white font-arabic">
@@ -170,6 +251,7 @@ export default function VotingPage() {
     );
   }
 
+  // ── Not found ────────────────────────────────────────────────────────────────
   if (!round) {
     return (
       <div className="min-h-screen bg-[#0E131F] flex flex-col items-center justify-center gap-6 font-arabic px-4 text-center" dir="rtl">
@@ -192,16 +274,16 @@ export default function VotingPage() {
     );
   }
 
+  // ── Main page ────────────────────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-[#0E131F] text-white font-arabic pb-20" dir="rtl">
-      {/* ── Hero Header ──────────────────────────────────────────────────────── */}
+
+      {/* ── Hero Header ─────────────────────────────────────────────────────── */}
       <div className="relative bg-gradient-to-b from-purple-950/60 via-[#141226] to-[#0E131F] border-b border-purple-500/20 pt-24 pb-14 px-6 overflow-hidden">
-        {/* Glow ambient */}
         <div className="absolute top-0 right-1/3 w-96 h-96 bg-purple-600/10 rounded-full blur-[120px] pointer-events-none" />
         <div className="absolute top-10 left-1/4 w-80 h-80 bg-[#C5A15B]/10 rounded-full blur-[100px] pointer-events-none" />
 
         <div className="max-w-4xl mx-auto text-center relative z-10 space-y-4">
-          {/* Breadcrumb back */}
           <div className="flex items-center justify-center gap-2 text-xs text-zinc-400 mb-2">
             <Link
               href={round.eventSlug ? `/events/${round.eventSlug}` : '/events'}
@@ -249,10 +331,11 @@ export default function VotingPage() {
         </div>
       </div>
 
-      {/* ── Main Content Container ────────────────────────────────────────── */}
+      {/* ── Main Content ─────────────────────────────────────────────────────── */}
       <div className="max-w-4xl mx-auto px-6 py-10">
-        {/* User feedback alert */}
-        {!user && !voted && (
+
+        {/* Not logged in alert */}
+        {!user && (
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center justify-between gap-4 mb-8">
             <div className="flex items-center gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
@@ -266,30 +349,103 @@ export default function VotingPage() {
           </div>
         )}
 
-        {/* Already Voted Banner */}
-        {voted && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="p-6 rounded-3xl bg-gradient-to-r from-emerald-950/60 via-purple-950/40 to-emerald-950/60 border border-emerald-500/40 text-center mb-10 shadow-2xl relative overflow-hidden"
-          >
-            <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto mb-3 text-2xl shadow-lg">
-              <CheckCircle2 className="w-7 h-7" />
-            </div>
-            <h2 className="text-xl font-black text-emerald-300 mb-1">
-              تم توثيق وتأكيد صوتك في صندوق الاقتراع!
-            </h2>
-            <p className="text-xs text-zinc-300 max-w-lg mx-auto leading-relaxed">
-              شكراً لمشاركتك الفعالة في صياغة مشهد مجتمع حكاياتي. صوتك محمي ومشفّر، ولا يمكن تغييره لضمان نزاهة النتائج.
-            </p>
-            {userVotedOption && (
-              <div className="inline-flex items-center gap-2 mt-4 px-4 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
-                <span>اختيارك المسجل:</span>
-                <span className="text-white font-black">{userVotedOption}</span>
+        {/* ── Already Voted Banner ────────────────────────────────────────────── */}
+        <AnimatePresence>
+          {voted && !changeMode && (
+            <motion.div
+              key="voted-banner"
+              initial={{ opacity: 0, y: -10, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.97 }}
+              className="mb-10"
+            >
+              <div className={`p-6 rounded-3xl border text-center shadow-2xl relative overflow-hidden ${
+                wasChanged
+                  ? 'bg-gradient-to-r from-blue-950/60 via-purple-950/40 to-blue-950/60 border-blue-500/40'
+                  : 'bg-gradient-to-r from-emerald-950/60 via-purple-950/40 to-emerald-950/60 border-emerald-500/40'
+              }`}>
+                {/* Shimmer */}
+                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.03] to-transparent pointer-events-none" />
+
+                <div className={`w-14 h-14 rounded-2xl border flex items-center justify-center mx-auto mb-3 text-2xl shadow-lg ${
+                  wasChanged
+                    ? 'bg-blue-500/20 border-blue-500/40 text-blue-400'
+                    : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
+                }`}>
+                  <CheckCircle2 className="w-7 h-7" />
+                </div>
+
+                <h2 className={`text-xl font-black mb-1 ${wasChanged ? 'text-blue-300' : 'text-emerald-300'}`}>
+                  {wasChanged ? 'تم تعديل صوتك بنجاح! 🔄' : 'تم توثيق وتأكيد صوتك في صندوق الاقتراع! ✅'}
+                </h2>
+                <p className="text-xs text-zinc-300 max-w-lg mx-auto leading-relaxed">
+                  {wasChanged
+                    ? 'صوتك الجديد قد سُجِّل رسمياً. لا يزال بإمكانك تغيير اختيارك طالما أن التصويت مفتوح.'
+                    : 'شكراً لمشاركتك الفعالة في مجتمع حكاياتي. صوتك محمي ومشفّر ومسجل بشكل رسمي.'}
+                </p>
+
+                {userVotedOption && (
+                  <div className={`inline-flex items-center gap-2 mt-4 px-5 py-2 rounded-2xl border text-xs font-bold ${
+                    wasChanged
+                      ? 'bg-blue-500/15 border-blue-500/30 text-blue-300'
+                      : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                  }`}>
+                    <span>اختيارك المسجل الحالي:</span>
+                    <span className="text-white font-black text-sm">{userVotedOption}</span>
+                  </div>
+                )}
+
+                {/* Change vote button — only show when voting is still open */}
+                {isOpen && user && (
+                  <div className="mt-5">
+                    <button
+                      onClick={enterChangeMode}
+                      className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-white/8 hover:bg-white/12 border border-white/15 hover:border-purple-400/40 text-zinc-300 hover:text-white text-xs font-bold transition-all"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5 text-purple-400" />
+                      <span>تغيير صوتي لمرشح آخر</span>
+                    </button>
+                    <p className="text-[10px] text-zinc-600 mt-2">
+                      يمكنك تغيير اختيارك مرة واحدة في كل وقت طالما التصويت مفتوح
+                    </p>
+                  </div>
+                )}
               </div>
-            )}
-          </motion.div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* ── Change Mode Active Banner ────────────────────────────────────────── */}
+        <AnimatePresence>
+          {changeMode && (
+            <motion.div
+              key="change-mode-banner"
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="mb-8 p-4 rounded-2xl bg-purple-500/10 border border-purple-500/40 flex items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center shrink-0">
+                  <RefreshCw className="w-4 h-4 text-purple-400 animate-spin-slow" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-purple-300">وضع تعديل الصوت مفعَّل</p>
+                  <p className="text-[11px] text-zinc-400">
+                    اختيارك الحالي: <span className="text-white font-bold">{userVotedOption}</span>
+                    &nbsp;— اضغط على مرشح مختلف لتغيير صوتك.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={cancelChangeMode}
+                className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-400 hover:text-white text-xs font-bold transition-all shrink-0"
+              >
+                إلغاء
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Error message */}
         {error && (
@@ -308,7 +464,7 @@ export default function VotingPage() {
           </div>
         )}
 
-        {/* Nominees Grid */}
+        {/* ── Nominees Grid ───────────────────────────────────────────────────── */}
         <div className="space-y-6">
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <h2 className="text-lg font-black text-[#C5A15B] flex items-center gap-2">
@@ -316,7 +472,11 @@ export default function VotingPage() {
               <span>قائمة المرشحين في هذه الجولة ({nominees.length})</span>
             </h2>
             <span className="text-xs text-zinc-400">
-              {voted ? 'نسب التصويت الحالية' : 'اختر مرشحك واضغط لتأكيد التصويت'}
+              {changeMode
+                ? 'اختر مرشحاً مختلفاً لتعديل صوتك'
+                : voted
+                ? 'نسب التصويت الحالية'
+                : 'اختر مرشحك واضغط لتأكيد التصويت'}
             </span>
           </div>
 
@@ -330,37 +490,95 @@ export default function VotingPage() {
               {nominees.map((n: any, idx: number) => {
                 const nomId = getNomineeId(n);
                 const nomName = getNomineeName(n);
-                const isSelected = selected === nomId || (voted && userVotedOption === nomId);
+
+                // Which card is highlighted green (current vote)
+                const isCurrentVote = voted && userVotedOption === nomId;
+                // Which card is selected right now (pending confirm)
+                const isPendingSelection = changeMode
+                  ? selected === nomId
+                  : !voted && selected === nomId;
+                // Active highlight logic
+                const isHighlighted = isPendingSelection || (!changeMode && isCurrentVote);
+                // Is this the original vote when in change mode?
+                const isOriginalVoteInChangeMode = changeMode && userVotedOption === nomId;
+                // Is this a different selection in change mode?
+                const isNewSelectionInChangeMode = changeMode && selected === nomId && selected !== userVotedOption;
+
+                // Can click?
+                const canClick = isOpen && (changeMode || !voted);
+
                 const candidateVotes = voteTally[nomId] || 0;
                 const percentage = totalVotes > 0 ? Math.round((candidateVotes / totalVotes) * 100) : 0;
 
                 return (
                   <motion.div
                     key={nomId || idx}
-                    whileHover={isOpen && !voted ? { scale: 1.01 } : {}}
-                    whileTap={isOpen && !voted ? { scale: 0.99 } : {}}
+                    whileHover={canClick ? { scale: 1.015 } : {}}
+                    whileTap={canClick ? { scale: 0.985 } : {}}
                     onClick={() => {
-                      if (isOpen && !voted) {
+                      if (!canClick) return;
+                      if (changeMode) {
+                        // In change mode: allow selecting any card, even the original
+                        setSelected(nomId);
+                        setError(null);
+                      } else if (!voted) {
                         setSelected(nomId);
                         setError(null);
                       }
                     }}
-                    className={`relative p-5 rounded-2xl border-2 transition-all cursor-pointer overflow-hidden ${
-                      isSelected
+                    className={`relative p-5 rounded-2xl border-2 transition-all overflow-hidden ${
+                      canClick ? 'cursor-pointer' : 'cursor-default'
+                    } ${
+                      isNewSelectionInChangeMode
+                        ? 'border-blue-500 bg-gradient-to-br from-blue-950/60 to-[#1D1730] shadow-[0_0_30px_rgba(59,130,246,0.3)]'
+                        : isCurrentVote && !changeMode
+                        ? 'border-emerald-500 bg-gradient-to-br from-emerald-950/40 to-[#1D1730] shadow-[0_0_25px_rgba(16,185,129,0.25)]'
+                        : isOriginalVoteInChangeMode
+                        ? 'border-purple-500/50 bg-gradient-to-br from-purple-950/30 to-[#1A1535] opacity-70'
+                        : isPendingSelection && !changeMode
                         ? 'border-purple-500 bg-gradient-to-br from-purple-950/60 to-[#1D1730] shadow-[0_0_30px_rgba(168,85,247,0.3)]'
+                        : !isOpen
+                        ? 'border-zinc-700/60 bg-[#121A2A]/60 opacity-80'
                         : 'border-[#223048] bg-[#121A2A]/80 hover:border-purple-500/50 hover:bg-[#152033]'
-                    } ${!isOpen && !voted ? 'cursor-not-allowed opacity-75' : ''}`}
+                    }`}
                   >
-                    {/* Selected check badge */}
-                    {isSelected && (
-                      <div className="absolute top-4 left-4 w-7 h-7 rounded-full bg-purple-500 text-white flex items-center justify-center font-bold text-sm shadow-md">
+                    {/* Badge: current vote */}
+                    {isCurrentVote && !changeMode && (
+                      <div className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-500/50 text-emerald-300 text-[10px] font-black flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> صوتك
+                      </div>
+                    )}
+
+                    {/* Badge: original vote in change mode */}
+                    {isOriginalVoteInChangeMode && (
+                      <div className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-500/40 text-purple-300 text-[10px] font-bold">
+                        اختيارك الحالي
+                      </div>
+                    )}
+
+                    {/* Badge: new selection in change mode */}
+                    {isNewSelectionInChangeMode && (
+                      <div className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-blue-500/25 border border-blue-500/50 text-blue-300 text-[10px] font-black flex items-center gap-1">
+                        <ArrowLeftRight className="w-3 h-3" /> اختيار جديد
+                      </div>
+                    )}
+
+                    {/* Badge: pending selection (pre-first-vote) */}
+                    {isPendingSelection && !changeMode && (
+                      <div className="absolute top-3 left-3 w-7 h-7 rounded-full bg-purple-500 text-white flex items-center justify-center font-bold text-sm shadow-md">
                         ✓
                       </div>
                     )}
 
-                    <div className="flex items-center gap-4">
-                      {/* Avatar / Number Badge */}
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-purple-600/30 to-[#C5A15B]/30 border border-white/10 flex items-center justify-center text-xl shrink-0 font-bold text-white shadow-inner">
+                    <div className="flex items-center gap-4 mt-1">
+                      {/* Avatar */}
+                      <div className={`w-14 h-14 rounded-2xl border flex items-center justify-center text-xl shrink-0 font-bold text-white shadow-inner ${
+                        isCurrentVote && !changeMode
+                          ? 'bg-gradient-to-br from-emerald-600/30 to-[#C5A15B]/30 border-emerald-500/30'
+                          : isNewSelectionInChangeMode
+                          ? 'bg-gradient-to-br from-blue-600/30 to-purple-600/30 border-blue-500/30'
+                          : 'bg-gradient-to-br from-purple-600/30 to-[#C5A15B]/30 border-white/10'
+                      }`}>
                         {n.image ? (
                           <img src={n.image} alt={nomName} className="w-full h-full object-cover rounded-2xl" />
                         ) : (
@@ -370,16 +588,7 @@ export default function VotingPage() {
 
                       {/* Info */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-extrabold text-base text-white truncate">
-                            {nomName}
-                          </h3>
-                          {voted && userVotedOption === nomId && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
-                              صوتك
-                            </span>
-                          )}
-                        </div>
+                        <h3 className="font-extrabold text-base text-white truncate">{nomName}</h3>
 
                         {n.description && (
                           <p className="text-xs text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
@@ -387,8 +596,8 @@ export default function VotingPage() {
                           </p>
                         )}
 
-                        {/* Votes progress bar (visible after voting or if live) */}
-                        {(voted || round.visibility !== 'hidden_until_close') && (
+                        {/* Progress bar — visible after voting or when tally is live */}
+                        {(voted || changeMode || round.visibility !== 'hidden_until_close') && (
                           <div className="mt-3 space-y-1.5">
                             <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
                               <span>{percentage}%</span>
@@ -398,9 +607,13 @@ export default function VotingPage() {
                               <motion.div
                                 initial={{ width: 0 }}
                                 animate={{ width: `${percentage}%` }}
-                                transition={{ duration: 0.6, ease: 'easeOut' }}
+                                transition={{ duration: 0.7, ease: 'easeOut' }}
                                 className={`h-full rounded-full ${
-                                  isSelected
+                                  isCurrentVote && !changeMode
+                                    ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                                    : isNewSelectionInChangeMode
+                                    ? 'bg-gradient-to-r from-blue-500 to-indigo-400'
+                                    : isPendingSelection
                                     ? 'bg-gradient-to-r from-purple-500 to-indigo-400'
                                     : 'bg-zinc-600'
                                 }`}
@@ -417,24 +630,23 @@ export default function VotingPage() {
           )}
         </div>
 
-        {/* ── CTA Action Bar ─────────────────────────────────────────────────── */}
+        {/* ── CTA Action Bar ───────────────────────────────────────────────────── */}
+
+        {/* First-time vote CTA */}
         {isOpen && !voted && (
           <div className="mt-10 p-6 rounded-3xl bg-gradient-to-r from-[#141226] via-[#1A1835] to-[#141226] border border-purple-500/30 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
             <div className="text-center sm:text-right space-y-0.5">
               <p className="text-sm font-bold text-white">
                 {selected ? (
-                  <span>
-                    المرشح المختار: <strong className="text-purple-300">{selected}</strong>
-                  </span>
+                  <span>المرشح المختار: <strong className="text-purple-300">{selected}</strong></span>
                 ) : (
                   <span className="text-zinc-400">اضغط على بطاقة المرشح لاختياره</span>
                 )}
               </p>
               <p className="text-[11px] text-zinc-500">
-                صوت واحد لكل حساب مسجل ومؤكد. لا يمكن استبدال الصوت بعد الإرسال.
+                صوت واحد لكل حساب — يمكنك تغيير اختيارك بعد ذلك طالما التصويت مفتوح.
               </p>
             </div>
-
             <button
               onClick={handleVote}
               disabled={!selected || submitting || !user}
@@ -455,7 +667,62 @@ export default function VotingPage() {
           </div>
         )}
 
-        {/* Back Link Button */}
+        {/* Change-mode CTA */}
+        {isOpen && changeMode && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mt-10 p-6 rounded-3xl bg-gradient-to-r from-[#141226] via-[#1A1D35] to-[#141226] border border-blue-500/30 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl"
+          >
+            <div className="text-center sm:text-right space-y-0.5">
+              <p className="text-sm font-bold text-white">
+                {selected && selected !== userVotedOption ? (
+                  <span>
+                    التغيير إلى:{' '}
+                    <strong className="text-blue-300">{selected}</strong>
+                    <span className="text-zinc-500 font-normal text-xs mr-2">
+                      (بدلاً من: {userVotedOption})
+                    </span>
+                  </span>
+                ) : selected === userVotedOption ? (
+                  <span className="text-amber-400">هذا هو اختيارك الحالي — اختر مرشحاً مختلفاً</span>
+                ) : (
+                  <span className="text-zinc-400">اضغط على مرشح مختلف لتعديل صوتك</span>
+                )}
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                سيتم حذف صوتك القديم وتسجيل الجديد بشكل رسمي وموثق.
+              </p>
+            </div>
+            <div className="flex gap-3 w-full sm:w-auto">
+              <button
+                onClick={cancelChangeMode}
+                className="flex-1 sm:flex-none px-5 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-300 hover:text-white font-bold text-sm transition-all"
+              >
+                إلغاء
+              </button>
+              <button
+                onClick={handleVote}
+                disabled={!selected || selected === userVotedOption || submitting}
+                className="flex-1 sm:flex-none px-8 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-sm shadow-[0_0_25px_rgba(59,130,246,0.4)] hover:shadow-[0_0_35px_rgba(59,130,246,0.6)] transition-all flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {submitting ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                    <span>جاري التعديل...</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowLeftRight className="w-4 h-4" />
+                    <span>تعديل صوتي الآن</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </motion.div>
+        )}
+
+        {/* Back link */}
         <div className="mt-12 text-center pt-8 border-t border-white/10">
           <Link href={round.eventSlug ? `/events/${round.eventSlug}` : '/events'}>
             <button className="px-6 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-zinc-300 hover:text-white transition-all inline-flex items-center gap-2">

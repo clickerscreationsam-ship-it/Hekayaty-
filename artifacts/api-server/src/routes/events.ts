@@ -495,7 +495,7 @@ eventsRouter.post('/:slug/competitions/:compId/submit', requireAuth, async (req:
   }
 });
 
-// Vote Handler — Secure Anti-Fraud Voting
+// Vote Handler — Secure Anti-Fraud Voting with Smart Vote-Change Support
 async function castVoteHandler(req: any, res: any) {
   try {
     const userId = req.user.id;
@@ -506,29 +506,68 @@ async function castVoteHandler(req: any, res: any) {
       return res.status(400).json({ error: 'يرجى اختيار مرشح للتصويت له.' });
     }
 
-    // 1. Check if user already voted in this round (Database-level check)
+    // 1. Check if user already voted in this round
     const { data: existingVotes, error: voteErr } = await supabaseAdmin
       .from('audit_logs')
-      .select('id, created_at')
+      .select('id, metadata, created_at')
       .eq('user_id', userId)
       .eq('action', 'cast_vote')
       .eq('resource_id', roundId)
+      .order('created_at', { ascending: false })
       .limit(1);
 
     if (voteErr) {
-      console.error(voteErr);
+      console.error('Vote lookup error:', voteErr);
     }
 
-    if (existingVotes && existingVotes.length > 0) {
-      return res.status(400).json({
-        error: 'لقد قمت بالتصويت بالفعل في هذه الجولة. التصويت مقيد بصوت واحد لكل حساب مسجل وموثق.',
+    const previousVote = existingVotes && existingVotes.length > 0 ? existingVotes[0] : null;
+
+    if (previousVote) {
+      const previousOptionId = previousVote.metadata?.optionId;
+
+      // Case A: Voting for the exact same option again — politely block
+      if (previousOptionId === optionId) {
+        return res.status(409).json({
+          alreadyVoted: true,
+          sameOption: true,
+          currentVote: previousOptionId,
+          message: 'أنت بالفعل صوّتَّ لهذا المرشح في هذه الجولة. اختارك لم يتغير 🗳️',
+        });
+      }
+
+      // Case B: Changing vote to a different option — update atomically
+      // Delete the old vote entry first
+      await supabaseAdmin
+        .from('audit_logs')
+        .delete()
+        .eq('id', previousVote.id);
+
+      // Insert new vote with change metadata
+      await logEventAction(userId, 'cast_vote', 'vote', roundId, {
+        optionId,
+        roundId,
+        previousOptionId,
+        isVoteChange: true,
+        userEmail: req.user.email,
+        ipHint: req.ip || 'secure-client',
+        votedAt: new Date().toISOString(),
+        changedAt: new Date().toISOString(),
+      });
+
+      return res.json({
+        success: true,
+        isVoteChange: true,
+        previousVote: previousOptionId,
+        newVote: optionId,
+        message: 'تم تعديل صوتك بنجاح! اختيارك الجديد قد سُجِّل رسمياً.',
       });
     }
 
-    // 2. Commit the vote transactionally in audit_logs
+    // Case C: First-time vote — record it
     await logEventAction(userId, 'cast_vote', 'vote', roundId, {
       optionId,
       roundId,
+      isVoteChange: false,
       userEmail: req.user.email,
       ipHint: req.ip || 'secure-client',
       votedAt: new Date().toISOString(),
@@ -536,7 +575,9 @@ async function castVoteHandler(req: any, res: any) {
 
     return res.json({
       success: true,
-      message: 'تم تسجيل وتوثيق صوتك بنجاح في صندوق الاقتراع الرسمي!',
+      isVoteChange: false,
+      newVote: optionId,
+      message: 'تم تسجيل وتوثيق صوتك بنجاح في صندوق الاقتراع الرسمي! 🎉',
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
