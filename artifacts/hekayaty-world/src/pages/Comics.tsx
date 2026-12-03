@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'wouter';
-import { Search, BookOpen, Star, ChevronDown, SlidersHorizontal, X, FileText } from 'lucide-react';
-import { useComics } from '@/lib/hooks';
+import { Search, BookOpen, Star, ChevronDown, SlidersHorizontal, X, FileText, Layers, ChevronLeft } from 'lucide-react';
+import { useComics, useSeries } from '@/lib/hooks';
 import { SEOHead } from '@/components/common/SEOHead';
 import type { Comic } from '@/types';
 
@@ -147,7 +147,9 @@ function ComicCard({ comic, index }: { comic: Comic; index: number }) {
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function Comics() {
-  const { data: comics = [], isLoading } = useComics();
+  const { data: comics = [], isLoading: comicsLoading } = useComics();
+  const { data: allSeries = [], isLoading: seriesLoading } = useSeries();
+  const isLoading = comicsLoading || seriesLoading;
   const [search, setSearch] = useState('');
   const [genre, setGenre] = useState('الكل');
   const [classification, setClassification] = useState('الكل');
@@ -155,15 +157,64 @@ export default function Comics() {
   const [worldFilter, setWorldFilter] = useState('الكل');
   const [showFilters, setShowFilters] = useState(false);
 
-  // Collect unique worlds from comics
+  // Filter comic / hybrid series (and legacy series without format)
+  const filteredComicSeries = useMemo(() => {
+    let list = (allSeries as any[]).filter(
+      (s) => !s.format || s.format === 'comic' || s.format === 'hybrid'
+    );
+
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      list = list.filter((s) => {
+        const titleAr = (s.titleAr || s.title_ar || '').toLowerCase();
+        const titleEn = (s.titleEn || s.title_en || '').toLowerCase();
+        const desc = (s.descriptionAr || s.description_ar || '').toLowerCase();
+        return titleAr.includes(q) || titleEn.includes(q) || desc.includes(q);
+      });
+    }
+
+    if (genre !== 'الكل') {
+      list = list.filter((s) => {
+        const gs: string[] = s.genresAr || (s.genre ? [s.genre] : []);
+        return gs.some((g) => g.includes(genre));
+      });
+    }
+
+    if (classification !== 'الكل') {
+      list = list.filter((s) => {
+        const cls = s.classification;
+        const label =
+          cls === 'hekayaty_selected' || cls === 'selected'
+            ? 'حكاياتي المختارة'
+            : cls === 'official_collaboration'
+            ? 'تعاون رسمي'
+            : 'حكاياتي الأصلية';
+        return label === classification;
+      });
+    }
+
+    if (worldFilter !== 'الكل') {
+      list = list.filter((s) => (s.worldNameAr || s.world_name_ar || s.worldId) === worldFilter);
+    }
+
+    return list;
+  }, [allSeries, search, genre, classification, worldFilter]);
+
+  // Collect unique worlds from comics & comic series
   const worldNames = useMemo(() => {
     const names = new Set<string>();
     comics.forEach((c) => {
       if ((c as any).worldNameAr) names.add((c as any).worldNameAr);
       else if (c.worldId) names.add(c.worldId);
     });
+    (allSeries as any[]).forEach((s) => {
+      if (!s.format || s.format === 'comic' || s.format === 'hybrid') {
+        if (s.worldNameAr || s.world_name_ar) names.add(s.worldNameAr || s.world_name_ar);
+        else if (s.worldId) names.add(s.worldId);
+      }
+    });
     return ['الكل', ...Array.from(names)];
-  }, [comics]);
+  }, [comics, allSeries]);
 
   const filtered = useMemo(() => {
     let list = [...comics];
@@ -208,7 +259,15 @@ export default function Comics() {
     return list;
   }, [comics, search, genre, classification, sort, worldFilter]);
 
-  const grouped = useMemo(() => groupBySeries(filtered), [filtered]);
+  const issueComics = useMemo(() => {
+    const comicSeriesIds = new Set(filteredComicSeries.map((s) => s.id));
+    // Avoid duplicating series-level placeholder cards when already shown in Comic Series section
+    return filtered.filter(
+      (c) => !((c as any).source === 'series_platform' && comicSeriesIds.has(c.seriesId))
+    );
+  }, [filtered, filteredComicSeries]);
+
+  const grouped = useMemo(() => groupBySeries(issueComics), [issueComics]);
 
   const hasActiveFilters = genre !== 'الكل' || classification !== 'الكل' || worldFilter !== 'الكل';
 
@@ -385,7 +444,7 @@ export default function Comics() {
           <div className="flex justify-center py-24">
             <div className="w-10 h-10 rounded-full border-4 border-deep-teal/30 border-t-deep-teal dark:border-antique-gold/30 dark:border-t-antique-gold animate-spin" />
           </div>
-        ) : filtered.length === 0 ? (
+        ) : filteredComicSeries.length === 0 && issueComics.length === 0 ? (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -393,16 +452,81 @@ export default function Comics() {
           >
             <BookOpen className="w-16 h-16 mx-auto mb-6 text-foreground/20" />
             <h3 className="text-xl font-cinzel text-foreground/70 mb-2">
-              {comics.length === 0 ? 'لا توجد أعداد كوميكس منشورة حالياً' : 'لا توجد نتائج مطابقة'}
+              {comics.length === 0 && filteredComicSeries.length === 0 ? 'لا توجد أعداد أو سلاسل كوميكس منشورة حالياً' : 'لا توجد نتائج مطابقة'}
             </h3>
             <p className="text-foreground/50 font-arabic text-sm">
-              {comics.length === 0
-                ? 'سيتم إدراج الإصدارات فور نشرها في قاعدة البيانات.'
+              {comics.length === 0 && filteredComicSeries.length === 0
+                ? 'سيتم إدراج الإصدارات والسلاسل المصورة فور نشرها في قاعدة البيانات.'
                 : 'جرّب تعديل كلمات البحث أو الفلاتر'}
             </p>
           </motion.div>
         ) : (
           <div className="space-y-16">
+            {/* ── Comic Series Section ── */}
+            {filteredComicSeries.length > 0 && (
+              <motion.section
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+              >
+                <div className="flex items-center gap-4 mb-6">
+                  <div className="h-px flex-1 bg-gradient-to-r from-transparent to-deep-teal/20 dark:to-antique-gold/20" />
+                  <div className="text-right flex items-center gap-2">
+                    <div>
+                      <h2 className="text-xl font-cinzel font-bold text-foreground flex items-center gap-2">
+                        <Layers className="w-5 h-5 text-deep-teal dark:text-antique-gold" />
+                        <span>سلاسل الكوميكس المصورة</span>
+                      </h2>
+                      <p className="text-xs text-foreground/50 font-arabic">{filteredComicSeries.length} سلسلة</p>
+                    </div>
+                  </div>
+                  <div className="w-1.5 h-7 bg-deep-teal dark:bg-antique-gold rounded-full" />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                  {filteredComicSeries.map((s) => (
+                    <Link
+                      key={s.id}
+                      href={`/series/${s.slug || s.id}`}
+                      className="glass-panel p-4 rounded-3xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 transition-all flex flex-col justify-between group shadow-md hover:shadow-xl"
+                    >
+                      <div>
+                        <div className="relative aspect-[4/3] rounded-2xl overflow-hidden mb-3.5 bg-soft-cream/30 dark:bg-zinc-900">
+                          <img
+                            src={s.coverImage || s.cover_image_url || '/assets/generated_images/comic_1.jpg'}
+                            alt={s.titleAr || s.title_ar}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                          <div className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-midnight-navy/80 dark:bg-black/80 backdrop-blur-md text-warm-ivory border border-white/15">
+                            {s.format === 'hybrid' ? 'كوميكس ورواية' : 'سلسلة مصورة'}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between mb-1.5 text-[11px]">
+                          <span className="px-2 py-0.5 rounded bg-deep-teal/10 dark:bg-white/5 text-deep-teal dark:text-antique-gold font-bold">
+                            {s.status === 'ongoing' ? 'مستمرة' : s.status === 'completed' ? 'مكتملة' : 'متاحة'}
+                          </span>
+                          <span className="text-foreground/60">{s.issueCount || 1} فصول/أعداد</span>
+                        </div>
+
+                        <h3 className="text-base font-bold text-foreground font-cinzel group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors mb-1">
+                          {s.titleAr || s.title_ar}
+                        </h3>
+                        <p className="text-xs text-foreground/65 line-clamp-2 leading-relaxed">
+                          {s.descriptionAr || s.description_ar}
+                        </p>
+                      </div>
+
+                      <div className="pt-3 mt-3 border-t border-soft-sand/40 dark:border-white/5 flex items-center justify-between text-xs text-deep-teal dark:text-antique-gold font-semibold">
+                        <span>استكشف السلسلة والأعداد</span>
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </motion.section>
+            )}
+
+            {/* ── Individual Comic Issues / Episodes ── */}
             {grouped.map(({ series, items }, gIdx) => (
               <motion.section
                 key={series}

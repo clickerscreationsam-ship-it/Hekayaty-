@@ -233,6 +233,7 @@ export function UnifiedCreationWizardModal({
             world_id: formData.world_id || null,
             cover_image_url: formData.cover_image_url,
             classification: formData.classification,
+            format: 'comic',
           });
         } else {
           const res = await api.createAdminSeries({
@@ -242,6 +243,7 @@ export function UnifiedCreationWizardModal({
             world_id: formData.world_id || null,
             cover_image_url: formData.cover_image_url,
             classification: formData.classification,
+            format: 'comic',
             status: 'ongoing',
           });
           seriesId = res?.id || res?.series?.id;

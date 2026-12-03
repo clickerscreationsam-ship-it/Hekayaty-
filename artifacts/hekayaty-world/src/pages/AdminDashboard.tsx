@@ -1720,6 +1720,7 @@ export default function AdminDashboard() {
     classification: 'original',
     cover_image_url: '',
     status: 'ongoing',
+    format: 'comic',
   });
 
   // New item form states
@@ -2020,6 +2021,7 @@ export default function AdminDashboard() {
     try {
       await api.createAdminSeries({
         ...newSeries,
+        format: newSeries.format || 'comic',
         world_id: newSeries.world_id || null,
       });
       toast({ title: '✅ تم إنشاء السلسلة المصورة بنجاح' });
@@ -2032,6 +2034,7 @@ export default function AdminDashboard() {
         classification: 'original',
         cover_image_url: '',
         status: 'ongoing',
+        format: 'comic',
       });
       fetchAllData();
     } catch (err: any) {
@@ -3943,11 +3946,15 @@ export default function AdminDashboard() {
             <form onSubmit={async (e) => {
               e.preventDefault();
               try {
-                await api.createAdminSeries(newSeries);
+                await api.createAdminSeries({
+                  ...newSeries,
+                  format: newSeries.format || 'comic',
+                  world_id: newSeries.world_id || null,
+                });
                 setShowSeriesModal(false);
                 fetchAllData();
                 toast({ title: 'تم إنشاء السلسلة', description: `السلسلة "${newSeries.title_ar}" جاهزة.` });
-                setNewSeries({ title_ar: '', title_en: '', description_ar: '', world_id: '', classification: 'original', cover_image_url: '', status: 'ongoing' });
+                setNewSeries({ title_ar: '', title_en: '', description_ar: '', world_id: '', classification: 'original', cover_image_url: '', status: 'ongoing', format: 'comic' });
               } catch (err: any) {
                 toast({ title: 'خطأ', description: err.message, variant: 'destructive' });
               }
