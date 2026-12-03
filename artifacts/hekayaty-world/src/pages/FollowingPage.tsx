@@ -28,6 +28,7 @@ export default function FollowingPage() {
   const [stories, setStories] = useState<any[]>([]);
   const [comics, setComics] = useState<any[]>([]);
   const [seriesList, setSeriesList] = useState<any[]>([]);
+  const [legacySeries, setLegacySeries] = useState<any[]>([]);
 
   useEffect(() => {
     if (!user) {
@@ -39,13 +40,15 @@ export default function FollowingPage() {
       api.getUserFollowing(),
       api.getStories(),
       api.getComics(),
-      api.getSeriesPlatformList({ limit: 50 }).catch(() => []),
+      api.getSeriesPlatformList({ limit: 100 }).catch(() => []),
+      api.getSeries().catch(() => []),
     ])
-      .then(([followRes, stList, cmList, serList]) => {
+      .then(([followRes, stList, cmList, serList, legSerList]) => {
         setFollowingItems(followRes.following || []);
         setStories(Array.isArray(stList) ? stList : []);
         setComics(Array.isArray(cmList) ? cmList : []);
         setSeriesList(Array.isArray(serList) ? serList : []);
+        setLegacySeries(Array.isArray(legSerList) ? legSerList : []);
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -70,44 +73,56 @@ export default function FollowingPage() {
 
   // Resolve detailed item data
   const enrichedItems = followingItems.map((f) => {
-    const type = f.content_type === 'story' ? 'novel' : f.content_type;
-    let title = 'عمل إبداعي';
-    let cover = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=400&q=80';
-    let author = 'حكاياتي';
-    let link = '/';
-    let genre = 'عام';
+    const rawType = f.content_type || f.contentType;
+    const contentId = String(f.content_id || f.contentId || '');
+    const type = rawType === 'story' ? 'novel' : rawType;
+    let title = f.resolvedTitle || 'عمل إبداعي';
+    let cover = f.resolvedCover || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80';
+    let author = f.resolvedAuthor || 'حكاياتي';
+    let link = f.resolvedLink || '/';
+    let genre = f.resolvedGenre || 'عام';
 
-    if (f.content_type === 'story' || f.content_type === 'novel') {
-      const match = stories.find((s) => String(s.id) === String(f.content_id));
+    if (rawType === 'story' || rawType === 'novel') {
+      const match = stories.find((s) => String(s.id) === contentId);
       if (match) {
         title = match.titleAr || match.title_ar || title;
-        cover = match.imageUrl || match.image_url || match.cover_image_url || cover;
-        author = match.author_name || author;
+        cover = f.resolvedCover || match.coverImage || match.imageUrl || match.image_url || match.cover_image_url || cover;
+        author = match.authorAr || match.author_name || author;
         link = `/stories/${match.id}`;
-        genre = match.genre || 'رواية أدبية';
+        genre = match.genre || (Array.isArray(match.genresAr) ? match.genresAr[0] : '') || 'رواية أدبية';
+      } else if (link === '/') {
+        link = `/stories/${contentId}`;
       }
-    } else if (f.content_type === 'comic') {
-      const match = comics.find((c) => String(c.id) === String(f.content_id));
+    } else if (rawType === 'comic') {
+      const match = comics.find((c) => String(c.id) === contentId);
       if (match) {
         title = match.titleAr || match.title_ar || title;
-        cover = match.coverImage || match.cover_image_url || cover;
-        author = match.author_name || author;
+        cover = f.resolvedCover || match.coverImage || match.imageUrl || match.cover_image_url || cover;
+        author = match.writer || match.author_name || author;
         link = `/comics/${match.id}`;
-        genre = match.genre || 'قصة مصورة';
+        genre = match.genre || (Array.isArray(match.genresAr) ? match.genresAr[0] : '') || 'قصة مصورة';
+      } else if (link === '/') {
+        link = `/comics/${contentId}`;
       }
-    } else if (f.content_type === 'series') {
-      const match = seriesList.find((s) => String(s.id) === String(f.content_id) || s.slug === f.content_id);
+    } else if (rawType === 'series') {
+      const match =
+        seriesList.find((s) => String(s.id) === contentId || s.slug === contentId) ||
+        legacySeries.find((s) => String(s.id) === contentId || s.slug === contentId);
       if (match) {
-        title = match.title_ar || title;
-        cover = match.cover_image_url || cover;
-        author = match.author_name || author;
+        title = match.title_ar || match.titleAr || title;
+        cover = f.resolvedCover || match.cover_image_url || match.coverImage || match.imageUrl || cover;
+        author = match.author_name || match.authorAr || author;
         link = `/series/${match.slug || match.id}`;
-        genre = match.genre || 'سلسلة متسلسلة';
+        genre = match.genre || (Array.isArray(match.genresAr) ? match.genresAr[0] : '') || 'سلسلة متسلسلة';
+      } else if (link === '/') {
+        link = `/series/${contentId}`;
       }
     }
 
     return {
       ...f,
+      content_type: rawType,
+      content_id: contentId,
       resolvedType: type,
       title,
       cover,
@@ -264,15 +279,17 @@ export default function FollowingPage() {
               >
                 {/* Poster Artwork */}
                 <div className="relative aspect-[3/4] overflow-hidden bg-black/80">
-                  <img
-                    src={item.cover}
-                    alt={item.title}
-                    className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#071120] via-transparent to-transparent" />
+                  <Link href={item.link} className="block w-full h-full">
+                    <img
+                      src={item.cover}
+                      alt={item.title}
+                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#071120] via-transparent to-transparent" />
+                  </Link>
 
                   {/* Badges */}
-                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                  <div className="absolute top-3 right-3 flex items-center gap-1.5 pointer-events-none">
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-black/80 backdrop-blur-sm text-amber-300 border border-white/10">
                       {item.resolvedType === 'novel' ? '📖 رواية' : item.resolvedType === 'comic' ? '🎨 كوميكس' : '✨ سلسلة'}
                     </span>

@@ -83,26 +83,30 @@ export default function MySeriesLibrary() {
                   لم تبدأ بقراءة أي سلسلة بعد. <Link href="/series" className="text-[#C5A15B] underline mr-1">تصفح السلاسل</Link>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                   {libraryData.in_progress.map((item: any, i: number) => {
                     const s = item.series;
                     const prog = item.progress;
+                    const pct = prog.progressPercentage || 10;
                     return (
-                      <div key={i} className="p-4 rounded-3xl bg-[#0B1220] border border-white/10 flex items-center gap-4">
-                        <img src={s.cover_image_url} alt={s.title_ar} className="w-16 h-20 rounded-xl object-cover shrink-0" />
-                        <div className="flex-1 min-w-0 space-y-1.5">
-                          <h4 className="font-bold text-sm text-white truncate">{s.title_ar}</h4>
-                          <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
-                            <span>التقدم: {prog.progressPercentage || 0}%</span>
+                      <Link key={i} href={`/series/${s.slug}/read/${prog.currentEpisodeId}`} className="group block">
+                        <div className="bg-[#0B1220] border border-white/10 group-hover:border-[#C5A15B]/50 rounded-2xl overflow-hidden transition-all shadow-md hover:-translate-y-1">
+                          <div className="relative aspect-[3/4] overflow-hidden bg-black/60">
+                            <img src={s.cover_image_url} alt={s.title_ar} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                            <div className="absolute inset-0 bg-gradient-to-t from-[#0B1220] via-transparent to-transparent" />
+                            <span className="absolute top-3 right-3 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-black/75 text-[#C5A15B] border border-white/10">
+                              {pct}%
+                            </span>
+                            <div className="absolute bottom-0 inset-x-0 h-1.5 bg-black/60">
+                              <div className="h-full bg-[#C5A15B]" style={{ width: `${pct}%` }} />
+                            </div>
                           </div>
-                          <div className="h-1.5 w-full bg-black/60 rounded-full overflow-hidden">
-                            <div className="h-full bg-[#C5A15B] rounded-full" style={{ width: `${prog.progressPercentage || 10}%` }} />
+                          <div className="p-4 space-y-1.5">
+                            <h4 className="font-bold text-sm text-white group-hover:text-[#E1C58B] truncate">{s.title_ar}</h4>
+                            <span className="text-[11px] text-[#C5A15B] font-bold block hover:underline">متابعة القراءة ↗</span>
                           </div>
-                          <Link href={`/series/${s.slug}/read/${prog.currentEpisodeId}`}>
-                            <span className="text-[11px] text-[#C5A15B] font-bold block pt-1 hover:underline">متابعة القراءة ↗</span>
-                          </Link>
                         </div>
-                      </div>
+                      </Link>
                     );
                   })}
                 </div>

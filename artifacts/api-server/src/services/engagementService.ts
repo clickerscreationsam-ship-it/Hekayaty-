@@ -211,7 +211,7 @@ class EngagementService {
 
       const { data, error } = await query;
       if (!error && data) {
-        return data;
+        return await this.enrichEngagementItems(data);
       }
     } catch {
       // In-memory fallback
@@ -221,7 +221,14 @@ class EngagementService {
     if (contentType) {
       items = items.filter((l) => l.contentType === contentType);
     }
-    return items;
+    return await this.enrichEngagementItems(
+      items.map((l) => ({
+        ...l,
+        content_type: l.contentType,
+        content_id: l.contentId,
+        created_at: l.createdAt,
+      }))
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -362,7 +369,7 @@ class EngagementService {
 
       const { data, error } = await query;
       if (!error && data) {
-        return data;
+        return await this.enrichEngagementItems(data);
       }
     } catch {
       // In-memory fallback
@@ -372,7 +379,166 @@ class EngagementService {
     if (contentType) {
       items = items.filter((f) => f.contentType === contentType);
     }
-    return items;
+    return await this.enrichEngagementItems(
+      items.map((f) => ({
+        ...f,
+        content_type: f.contentType,
+        content_id: f.contentId,
+        created_at: f.createdAt,
+      }))
+    );
+  }
+
+  private async enrichEngagementItems(items: any[]): Promise<any[]> {
+    if (!items || items.length === 0) return [];
+
+    const storyIds = new Set<string>();
+    const comicIds = new Set<string>();
+    const seriesKeys = new Set<string>();
+    const episodeIds = new Set<string>();
+
+    for (const item of items) {
+      const t = String(item.content_type || item.contentType || '').toLowerCase();
+      const id = String(item.content_id || item.contentId || '');
+      if (!id) continue;
+      if (t === 'story' || t === 'novel') storyIds.add(id);
+      else if (t === 'comic') comicIds.add(id);
+      else if (t === 'series') seriesKeys.add(id);
+      else if (t === 'episode') episodeIds.add(id);
+    }
+
+    const storiesMap = new Map<string, any>();
+    const comicsMap = new Map<string, any>();
+    const seriesMap = new Map<string, any>();
+    const episodesMap = new Map<string, any>();
+
+    await Promise.all([
+      storyIds.size > 0
+        ? supabaseAdmin
+            .from('stories')
+            .select('id, title_ar, cover_image_url, author_ar, author, genres_ar')
+            .in('id', Array.from(storyIds))
+            .then(({ data }) => (data || []).forEach((s: any) => storiesMap.set(String(s.id), s)))
+        : Promise.resolve(),
+      comicIds.size > 0
+        ? supabaseAdmin
+            .from('comics')
+            .select('id, title_ar, cover_image_url, writer, genres_ar')
+            .in('id', Array.from(comicIds))
+            .then(({ data }) => (data || []).forEach((c: any) => comicsMap.set(String(c.id), c)))
+        : Promise.resolve(),
+      episodeIds.size > 0
+        ? supabaseAdmin
+            .from('series_episodes')
+            .select('id, series_id, title_ar, episode_number, cover_image_url')
+            .in('id', Array.from(episodeIds))
+            .then(({ data }) => {
+              (data || []).forEach((ep: any) => {
+                episodesMap.set(String(ep.id), ep);
+                if (ep.series_id) seriesKeys.add(String(ep.series_id));
+              });
+            })
+        : Promise.resolve(),
+    ]);
+
+    if (seriesKeys.size > 0) {
+      const keys = Array.from(seriesKeys);
+      await Promise.all([
+        supabaseAdmin
+          .from('series_platform')
+          .select('id, slug, title_ar, cover_image_url, genre, format, author_name')
+          .in('id', keys)
+          .then(({ data }) => {
+            (data || []).forEach((s: any) => {
+              seriesMap.set(String(s.id), s);
+              if (s.slug) seriesMap.set(String(s.slug), s);
+            });
+          }),
+        supabaseAdmin
+          .from('series_platform')
+          .select('id, slug, title_ar, cover_image_url, genre, format, author_name')
+          .in('slug', keys)
+          .then(({ data }) => {
+            (data || []).forEach((s: any) => {
+              seriesMap.set(String(s.id), s);
+              if (s.slug) seriesMap.set(String(s.slug), s);
+            });
+          }),
+        supabaseAdmin
+          .from('series')
+          .select('id, title_ar, cover_image_url, genres_ar')
+          .in('id', keys)
+          .then(({ data }) => {
+            (data || []).forEach((s: any) => {
+              if (!seriesMap.has(String(s.id))) {
+                seriesMap.set(String(s.id), s);
+              }
+            });
+          }),
+      ]);
+    }
+
+    return items.map((item) => {
+      const t = String(item.content_type || item.contentType || '').toLowerCase();
+      const id = String(item.content_id || item.contentId || '');
+      let resolvedTitle: string | null = null;
+      let resolvedCover: string | null = null;
+      let resolvedLink: string | null = null;
+      let resolvedAuthor: string | null = null;
+      let resolvedGenre: string | null = null;
+      let resolvedFormat: string | null = null;
+
+      if (t === 'story' || t === 'novel') {
+        const s = storiesMap.get(id);
+        if (s) {
+          resolvedTitle = s.title_ar || null;
+          resolvedCover = s.cover_image_url || null;
+          resolvedLink = `/stories/${s.id}`;
+          resolvedAuthor = s.author_ar || s.author || null;
+          resolvedGenre = Array.isArray(s.genres_ar) ? s.genres_ar[0] || null : null;
+        }
+      } else if (t === 'comic') {
+        const c = comicsMap.get(id);
+        if (c) {
+          resolvedTitle = c.title_ar || null;
+          resolvedCover = c.cover_image_url || null;
+          resolvedLink = `/comics/${c.id}`;
+          resolvedAuthor = c.writer || null;
+          resolvedGenre = Array.isArray(c.genres_ar) ? c.genres_ar[0] || null : null;
+        }
+      } else if (t === 'series') {
+        const s = seriesMap.get(id);
+        if (s) {
+          resolvedTitle = s.title_ar || null;
+          resolvedCover = s.cover_image_url || null;
+          resolvedLink = `/series/${s.slug || s.id}`;
+          resolvedAuthor = s.author_name || null;
+          resolvedGenre = s.genre || (Array.isArray(s.genres_ar) ? s.genres_ar[0] : null) || null;
+          resolvedFormat = s.format || null;
+        }
+      } else if (t === 'episode') {
+        const ep = episodesMap.get(id);
+        if (ep) {
+          const parent = seriesMap.get(String(ep.series_id));
+          resolvedTitle = ep.title_ar || (parent ? `${parent.title_ar} - الفصل ${ep.episode_number}` : null);
+          resolvedCover = ep.cover_image_url || parent?.cover_image_url || null;
+          resolvedLink = parent ? `/series/${parent.slug || parent.id}/read/${ep.id}` : `/series/${ep.series_id}/read/${ep.id}`;
+          resolvedAuthor = parent?.author_name || null;
+          resolvedGenre = parent?.genre || null;
+          resolvedFormat = parent?.format || null;
+        }
+      }
+
+      return {
+        ...item,
+        resolvedTitle,
+        resolvedCover,
+        resolvedLink,
+        resolvedAuthor,
+        resolvedGenre,
+        resolvedFormat,
+      };
+    });
   }
 
   // ---------------------------------------------------------------------------

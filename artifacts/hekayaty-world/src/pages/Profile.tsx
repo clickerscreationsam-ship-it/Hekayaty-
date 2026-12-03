@@ -34,14 +34,92 @@ import {
   Calendar,
   Pencil,
   X,
+  ExternalLink,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useAppStore } from '@/stores/useAppStore';
-import { useComics, useCharacters, useWorlds, useStories } from '@/lib/hooks';
+import { useComics, useCharacters, useWorlds, useStories, useSeries } from '@/lib/hooks';
 import { useToast } from '@/hooks/use-toast';
 import { api } from '@/lib/api';
 
 const CLOUDINARY_CLOUD = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'x2f63nf1';
+const FALLBACK_WORK_COVER = 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80';
+
+function resolveEngagementWork(
+  item: any,
+  catalog: { stories: any[]; comics: any[]; seriesList: any[] }
+) {
+  const rawType = String(item.content_type || item.contentType || '').toLowerCase();
+  const contentId = String(item.content_id || item.contentId || '');
+  const isStory = rawType === 'story' || rawType === 'novel';
+  const isComic = rawType === 'comic';
+  const isSeries = rawType === 'series';
+  const isEpisode = rawType === 'episode';
+
+  let title = item.resolvedTitle || 'عمل إبداعي';
+  let cover = item.resolvedCover || '';
+  let link = item.resolvedLink || '/';
+  let author = item.resolvedAuthor || '';
+  let genre = item.resolvedGenre || '';
+  let format = item.resolvedFormat || '';
+
+  if (isStory) {
+    const s = catalog.stories.find((x) => String(x.id) === contentId);
+    if (s) {
+      title = s.titleAr || s.title_ar || title;
+      cover = cover || s.coverImage || s.imageUrl || s.image_url || s.cover_image_url || '';
+      author = author || s.authorAr || s.author || '';
+      genre = genre || (Array.isArray(s.genresAr) ? s.genresAr[0] : '') || '';
+      link = `/stories/${s.id}`;
+    } else if (link === '/') {
+      link = `/stories/${contentId}`;
+    }
+  } else if (isComic) {
+    const c = catalog.comics.find((x) => String(x.id) === contentId);
+    if (c) {
+      title = c.titleAr || c.title_ar || title;
+      cover = cover || c.coverImage || c.imageUrl || c.cover_image_url || '';
+      author = author || c.writer || '';
+      genre = genre || (Array.isArray(c.genresAr) ? c.genresAr[0] : '') || '';
+      link = `/comics/${c.id}`;
+    } else if (link === '/') {
+      link = `/comics/${contentId}`;
+    }
+  } else if (isSeries) {
+    const ser = catalog.seriesList.find(
+      (x) => String(x.id) === contentId || (x.slug && String(x.slug) === contentId)
+    );
+    if (ser) {
+      title = ser.titleAr || ser.title_ar || title;
+      cover = cover || ser.coverImage || ser.imageUrl || ser.cover_image_url || '';
+      author = author || ser.author_name || ser.authorAr || '';
+      genre = genre || ser.genre || (Array.isArray(ser.genresAr) ? ser.genresAr[0] : '') || '';
+      format = format || ser.format || '';
+      link = `/series/${ser.slug || ser.id}`;
+    } else if (link === '/') {
+      link = `/series/${contentId}`;
+    }
+  }
+
+  let badgeLabel = 'عمل إبداعي';
+  if (isStory) badgeLabel = 'رواية';
+  else if (isComic) badgeLabel = 'كوميكس';
+  else if (isEpisode) badgeLabel = 'فصل';
+  else if (isSeries) {
+    badgeLabel = format === 'comic' ? 'سلسلة كوميكس' : format === 'novel' ? 'سلسلة روايات' : 'سلسلة';
+  }
+
+  return {
+    contentType: item.content_type || item.contentType,
+    contentId,
+    title,
+    cover: cover || FALLBACK_WORK_COVER,
+    link,
+    author,
+    genre,
+    badgeLabel,
+  };
+}
 
 async function prepareAvatarDataUrl(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) {
@@ -112,6 +190,7 @@ export default function Profile() {
   const { data: characters = [] } = useCharacters();
   const { data: worlds = [] } = useWorlds();
   const { data: stories = [] } = useStories();
+  const { data: seriesList = [] } = useSeries();
 
   const isWriter = user?.role === 'writer' || user?.role === 'publishing_house';
   const isAdmin = user?.role === 'admin';
@@ -567,29 +646,44 @@ export default function Profile() {
               <Link href="/comics" className="px-6 py-2.5 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy font-bold text-xs shadow-md">تصفح مكتبة الكوميكس</Link>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
               {readingProgress.map((prog) => {
                 const comic = comics.find((c) => c.id === prog.comicId);
                 if (!comic) return null;
-                const percent = Math.round((prog.lastPage / prog.totalPages) * 100);
+                const percent = Math.min(100, Math.round((prog.lastPage / Math.max(1, prog.totalPages)) * 100));
                 return (
-                  <div key={prog.comicId} className="glass-panel p-4 rounded-2xl border border-soft-sand/50 dark:border-white/10 flex items-center gap-4 group shadow-sm">
-                    <img src={comic.coverImage} alt={comic.titleAr} className="w-16 h-24 object-cover rounded-xl border border-soft-sand/40 dark:border-white/10 shrink-0" />
-                    <div className="flex-1 space-y-1.5 overflow-hidden">
-                      <h4 className="text-sm font-bold text-foreground font-cinzel truncate">{comic.titleAr}</h4>
-                      <div className="flex justify-between text-xs text-foreground/60">
-                        <span>الصفحة {prog.lastPage} من {prog.totalPages}</span>
-                        <span className="text-deep-teal dark:text-antique-gold font-semibold">{percent}%</span>
+                  <Link key={prog.comicId} href={`/comics/${comic.id}/read`} className="group block">
+                    <div className="glass-panel rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 overflow-hidden shadow-md hover:-translate-y-1 transition-all duration-300 flex flex-col h-full">
+                      <div className="relative aspect-[3/4] overflow-hidden bg-black/40">
+                        <img
+                          src={comic.coverImage || FALLBACK_WORK_COVER}
+                          alt={comic.titleAr}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+                        <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/75 backdrop-blur-md text-amber-300 border border-white/10">
+                          {percent}% مكتمل
+                        </span>
+                        <div className="absolute bottom-0 inset-x-0 h-1.5 bg-white/15">
+                          <div className="h-full bg-deep-teal dark:bg-antique-gold transition-all" style={{ width: `${percent}%` }} />
+                        </div>
                       </div>
-                      <div className="h-1.5 w-full bg-soft-sand/30 dark:bg-white/5 rounded-full overflow-hidden">
-                        <div className="h-full bg-deep-teal dark:bg-antique-gold rounded-full" style={{ width: `${percent}%` }} />
+                      <div className="p-3.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                        <div>
+                          <h4 className="text-xs sm:text-sm font-bold text-foreground font-cinzel line-clamp-1 group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors">
+                            {comic.titleAr}
+                          </h4>
+                          <p className="text-[11px] text-foreground/60 mt-0.5">
+                            الصفحة {prog.lastPage} من {prog.totalPages}
+                          </p>
+                        </div>
+                        <span className="text-xs text-deep-teal dark:text-antique-gold font-bold flex items-center gap-1 pt-1">
+                          <span>استئناف القراءة</span>
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </span>
                       </div>
-                      <Link href={`/comics/${comic.id}/read`} className="text-xs text-deep-teal dark:text-antique-gold font-semibold hover:underline flex items-center gap-1 pt-1">
-                        <span>استئناف القراءة</span>
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </Link>
                     </div>
-                  </div>
+                  </Link>
                 );
               })}
             </div>
@@ -625,53 +719,74 @@ export default function Profile() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
               {followingList.map((f) => {
-                let title = 'عمل إبداعي';
-                let cover = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=400&q=80';
-                let link = '/';
-                const isStory = f.content_type === 'story' || f.content_type === 'novel';
-                const isComic = f.content_type === 'comic';
-                const isSeries = f.content_type === 'series';
-
-                if (isStory) {
-                  const s = stories.find((x) => String(x.id) === String(f.content_id));
-                  if (s) {
-                    title = s.titleAr || (s as any).title_ar || title;
-                    cover = s.coverImage || (s as any).imageUrl || (s as any).image_url || cover;
-                    link = `/stories/${s.id}`;
-                  }
-                } else if (isComic) {
-                  const c = comics.find((x) => String(x.id) === String(f.content_id));
-                  if (c) {
-                    title = c.titleAr || (c as any).title_ar || title;
-                    cover = c.coverImage || cover;
-                    link = `/comics/${c.id}`;
-                  }
-                } else if (isSeries) {
-                  title = 'سلسلة حكاياتي';
-                  link = `/series/${f.content_id}`;
-                }
+                const work = resolveEngagementWork(f, { stories, comics, seriesList });
 
                 return (
-                  <div key={`${f.content_type}_${f.content_id}`} className="glass-panel p-3.5 rounded-2xl border border-soft-sand/50 dark:border-white/10 flex items-center gap-3 group">
-                    <img src={cover} alt={title} className="w-14 h-20 object-cover rounded-xl shrink-0" />
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-deep-teal/10 dark:bg-antique-gold/15 text-deep-teal dark:text-antique-gold font-bold">
-                        {isStory ? 'رواية' : isComic ? 'كوميكس' : 'سلسلة'}
-                      </span>
-                      <h4 className="text-xs font-bold text-foreground truncate">{title}</h4>
-                      <div className="flex items-center gap-2 pt-1">
-                        <Link href={link} className="text-[11px] text-deep-teal dark:text-antique-gold font-bold hover:underline">
-                          فتح العمل
+                  <div
+                    key={`${work.contentType}_${work.contentId}`}
+                    className="group relative glass-panel rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 overflow-hidden shadow-md hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between"
+                  >
+                    <Link href={work.link} className="block">
+                      <div className="relative aspect-[3/4] overflow-hidden bg-black/40">
+                        <img
+                          src={work.cover}
+                          alt={work.title}
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).src = FALLBACK_WORK_COVER; }}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+                        <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/75 backdrop-blur-md text-amber-300 border border-white/10">
+                          {work.badgeLabel}
+                        </span>
+                      </div>
+                    </Link>
+
+                    <button
+                      type="button"
+                      title="إلغاء المتابعة"
+                      onClick={async () => {
+                        await api.toggleFollow(work.contentType, work.contentId);
+                        setFollowingList((prev) =>
+                          prev.filter((item) => !( (item.content_type || item.contentType) === work.contentType && String(item.content_id || item.contentId) === work.contentId ))
+                        );
+                      }}
+                      className="absolute top-2.5 left-2.5 p-1.5 rounded-xl bg-black/65 hover:bg-rose-600 text-white/90 transition-colors backdrop-blur-md"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+
+                    <div className="p-3.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                      <div>
+                        {work.genre && (
+                          <span className="text-[10px] font-bold text-deep-teal dark:text-antique-gold block truncate">
+                            {work.genre}
+                          </span>
+                        )}
+                        <Link href={work.link}>
+                          <h4 className="text-xs sm:text-sm font-bold text-foreground truncate group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors">
+                            {work.title}
+                          </h4>
                         </Link>
-                        <span className="text-zinc-500">•</span>
+                        {work.author && (
+                          <p className="text-[11px] text-foreground/60 truncate">{work.author}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-soft-sand/30 dark:border-white/10">
+                        <Link href={work.link} className="text-[11px] text-deep-teal dark:text-antique-gold font-bold hover:underline flex items-center gap-1">
+                          <span>فتح العمل</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
                         <button
+                          type="button"
                           onClick={async () => {
-                            await api.toggleFollow(f.content_type, f.content_id);
-                            setFollowingList((prev) => prev.filter((item) => !(item.content_type === f.content_type && item.content_id === f.content_id)));
+                            await api.toggleFollow(work.contentType, work.contentId);
+                            setFollowingList((prev) =>
+                              prev.filter((item) => !( (item.content_type || item.contentType) === work.contentType && String(item.content_id || item.contentId) === work.contentId ))
+                            );
                           }}
-                          className="text-[11px] text-rose-400 hover:underline"
+                          className="text-[11px] text-rose-500 hover:underline font-medium"
                         >
                           إلغاء المتابعة
                         </button>
@@ -707,53 +822,74 @@ export default function Profile() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
               {likedList.map((l) => {
-                let title = 'عمل إبداعي';
-                let cover = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=400&q=80';
-                let link = '/';
-                const isStory = l.content_type === 'story' || l.content_type === 'novel';
-                const isComic = l.content_type === 'comic';
-                const isSeries = l.content_type === 'series';
-
-                if (isStory) {
-                  const s = stories.find((x) => String(x.id) === String(l.content_id));
-                  if (s) {
-                    title = s.titleAr || (s as any).title_ar || title;
-                    cover = s.coverImage || (s as any).imageUrl || (s as any).image_url || cover;
-                    link = `/stories/${s.id}`;
-                  }
-                } else if (isComic) {
-                  const c = comics.find((x) => String(x.id) === String(l.content_id));
-                  if (c) {
-                    title = c.titleAr || (c as any).title_ar || title;
-                    cover = c.coverImage || cover;
-                    link = `/comics/${c.id}`;
-                  }
-                } else if (isSeries) {
-                  title = 'سلسلة حكاياتي';
-                  link = `/series/${l.content_id}`;
-                }
+                const work = resolveEngagementWork(l, { stories, comics, seriesList });
 
                 return (
-                  <div key={`${l.content_type}_${l.content_id}`} className="glass-panel p-3.5 rounded-2xl border border-soft-sand/50 dark:border-white/10 flex items-center gap-3 group">
-                    <img src={cover} alt={title} className="w-14 h-20 object-cover rounded-xl shrink-0" />
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 font-bold">
-                        {isStory ? 'رواية' : isComic ? 'كوميكس' : 'سلسلة'}
-                      </span>
-                      <h4 className="text-xs font-bold text-foreground truncate">{title}</h4>
-                      <div className="flex items-center gap-2 pt-1">
-                        <Link href={link} className="text-[11px] text-deep-teal dark:text-antique-gold font-bold hover:underline">
-                          فتح العمل
+                  <div
+                    key={`${work.contentType}_${work.contentId}`}
+                    className="group relative glass-panel rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 overflow-hidden shadow-md hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between"
+                  >
+                    <Link href={work.link} className="block">
+                      <div className="relative aspect-[3/4] overflow-hidden bg-black/40">
+                        <img
+                          src={work.cover}
+                          alt={work.title}
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).src = FALLBACK_WORK_COVER; }}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+                        <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/75 backdrop-blur-md text-rose-300 border border-white/10">
+                          {work.badgeLabel}
+                        </span>
+                      </div>
+                    </Link>
+
+                    <button
+                      type="button"
+                      title="إزالة الإعجاب"
+                      onClick={async () => {
+                        await api.toggleLike(work.contentType, work.contentId);
+                        setLikedList((prev) =>
+                          prev.filter((item) => !( (item.content_type || item.contentType) === work.contentType && String(item.content_id || item.contentId) === work.contentId ))
+                        );
+                      }}
+                      className="absolute top-2.5 left-2.5 p-1.5 rounded-xl bg-black/65 hover:bg-rose-600 text-rose-300 hover:text-white transition-colors backdrop-blur-md"
+                    >
+                      <Heart className="w-3.5 h-3.5 fill-current" />
+                    </button>
+
+                    <div className="p-3.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                      <div>
+                        {work.genre && (
+                          <span className="text-[10px] font-bold text-deep-teal dark:text-antique-gold block truncate">
+                            {work.genre}
+                          </span>
+                        )}
+                        <Link href={work.link}>
+                          <h4 className="text-xs sm:text-sm font-bold text-foreground truncate group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors">
+                            {work.title}
+                          </h4>
                         </Link>
-                        <span className="text-zinc-500">•</span>
+                        {work.author && (
+                          <p className="text-[11px] text-foreground/60 truncate">{work.author}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-soft-sand/30 dark:border-white/10">
+                        <Link href={work.link} className="text-[11px] text-deep-teal dark:text-antique-gold font-bold hover:underline flex items-center gap-1">
+                          <span>فتح العمل</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
                         <button
+                          type="button"
                           onClick={async () => {
-                            await api.toggleLike(l.content_type, l.content_id);
-                            setLikedList((prev) => prev.filter((item) => !(item.content_type === l.content_type && item.content_id === l.content_id)));
+                            await api.toggleLike(work.contentType, work.contentId);
+                            setLikedList((prev) =>
+                              prev.filter((item) => !( (item.content_type || item.contentType) === work.contentType && String(item.content_id || item.contentId) === work.contentId ))
+                            );
                           }}
-                          className="text-[11px] text-rose-400 hover:underline"
+                          className="text-[11px] text-rose-500 hover:underline font-medium"
                         >
                           إزالة الإعجاب
                         </button>
@@ -782,16 +918,21 @@ export default function Profile() {
               {favoriteComics.length > 0 && (
                 <div>
                   <h3 className="text-sm font-bold text-foreground font-cinzel mb-3">القصص المصورة المفضلة</h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
                     {favoriteComics.map((comic) => (
                       <div key={comic.id} className="relative group">
-                        <Link href={`/comics/${comic.id}`}>
-                          <div className="glass-panel p-3 rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/40 dark:hover:border-antique-gold/40 transition-all">
-                            <img src={comic.coverImage} alt={comic.titleAr} className="w-full h-40 object-cover rounded-xl mb-2" />
-                            <h4 className="text-xs font-bold text-foreground truncate">{comic.titleAr}</h4>
+                        <Link href={`/comics/${comic.id}`} className="block">
+                          <div className="glass-panel rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 overflow-hidden shadow-md hover:-translate-y-1 transition-all duration-300">
+                            <div className="relative aspect-[3/4] overflow-hidden bg-black/40">
+                              <img src={comic.coverImage || FALLBACK_WORK_COVER} alt={comic.titleAr} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                            </div>
+                            <div className="p-3">
+                              <h4 className="text-xs sm:text-sm font-bold text-foreground truncate group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors">{comic.titleAr}</h4>
+                            </div>
                           </div>
                         </Link>
-                        <button type="button" onClick={() => removeFromFavorites(comic.id, 'comic')} className="absolute top-2 left-2 p-1.5 rounded-lg bg-black/60 text-red-400 hover:bg-black/90 transition-all">
+                        <button type="button" onClick={() => removeFromFavorites(comic.id, 'comic')} title="إزالة من المفضلة" className="absolute top-2.5 left-2.5 p-1.5 rounded-xl bg-black/65 text-red-400 hover:bg-black/90 transition-all backdrop-blur-md">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -803,16 +944,21 @@ export default function Profile() {
               {favoriteChars.length > 0 && (
                 <div>
                   <h3 className="text-sm font-bold text-foreground font-cinzel mb-3">الشخصيات المفضلة</h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
                     {favoriteChars.map((ch) => (
                       <div key={ch.id} className="relative group">
-                        <Link href={`/characters/${ch.id}`}>
-                          <div className="glass-panel p-3 rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/40 dark:hover:border-antique-gold/40 transition-all flex flex-col items-center gap-2">
-                            <img src={ch.image} alt={ch.nameAr} className="w-20 h-28 object-cover rounded-xl" />
-                            <h4 className="text-xs font-bold text-foreground text-center truncate w-full">{ch.nameAr}</h4>
+                        <Link href={`/characters/${ch.id}`} className="block">
+                          <div className="glass-panel rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 overflow-hidden shadow-md hover:-translate-y-1 transition-all duration-300">
+                            <div className="relative aspect-[3/4] overflow-hidden bg-black/40">
+                              <img src={ch.image || FALLBACK_WORK_COVER} alt={ch.nameAr} className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500" />
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                            </div>
+                            <div className="p-3">
+                              <h4 className="text-xs sm:text-sm font-bold text-foreground text-center truncate w-full group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors">{ch.nameAr}</h4>
+                            </div>
                           </div>
                         </Link>
-                        <button type="button" onClick={() => removeFromFavorites(ch.id, 'character')} className="absolute top-2 left-2 p-1.5 rounded-lg bg-black/60 text-red-400 hover:bg-black/90 transition-all">
+                        <button type="button" onClick={() => removeFromFavorites(ch.id, 'character')} title="إزالة من المفضلة" className="absolute top-2.5 left-2.5 p-1.5 rounded-xl bg-black/65 text-red-400 hover:bg-black/90 transition-all backdrop-blur-md">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -824,20 +970,29 @@ export default function Profile() {
               {favoriteWorlds.length > 0 && (
                 <div>
                   <h3 className="text-sm font-bold text-foreground font-cinzel mb-3">العوالم المفضلة</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    {favoriteWorlds.map((w) => (
-                      <div key={w.id} className="relative group">
-                        <Link href={`/worlds/${w.id}`}>
-                          <div className="glass-panel p-4 rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/40 dark:hover:border-antique-gold/40 transition-all">
-                            <h4 className="text-sm font-bold text-foreground font-cinzel">{w.nameAr}</h4>
-                            <p className="text-xs text-foreground/60 mt-1 line-clamp-2">{w.descriptionAr}</p>
-                          </div>
-                        </Link>
-                        <button type="button" onClick={() => removeFromFavorites(w.id, 'world')} className="absolute top-2 left-2 p-1.5 rounded-lg bg-black/40 text-red-400 hover:bg-black/80 transition-all">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+                    {favoriteWorlds.map((w) => {
+                      const worldCover = (w as any).image || (w as any).imageUrl || (w as any).image_url || FALLBACK_WORK_COVER;
+                      return (
+                        <div key={w.id} className="relative group">
+                          <Link href={`/worlds/${w.id}`} className="block">
+                            <div className="glass-panel rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 overflow-hidden shadow-md hover:-translate-y-1 transition-all duration-300">
+                              <div className="relative aspect-[16/10] overflow-hidden bg-black/40">
+                                <img src={worldCover} alt={w.nameAr} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+                              </div>
+                              <div className="p-4">
+                                <h4 className="text-sm font-bold text-foreground font-cinzel truncate group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors">{w.nameAr}</h4>
+                                <p className="text-xs text-foreground/60 mt-1 line-clamp-2">{w.descriptionAr}</p>
+                              </div>
+                            </div>
+                          </Link>
+                          <button type="button" onClick={() => removeFromFavorites(w.id, 'world')} title="إزالة من المفضلة" className="absolute top-2.5 left-2.5 p-1.5 rounded-xl bg-black/65 text-red-400 hover:bg-black/90 transition-all backdrop-blur-md">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -857,19 +1012,72 @@ export default function Profile() {
               <p className="text-xs text-foreground/60 mb-6">أنشئ قوائم قراءة مخصصة لتصنيف أعمالك المفضلة.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
               {collections.map((col) => {
+                const comic = comics.find((c) => c.id === col.id);
+                const story = stories.find((s) => s.id === col.id);
+                const ser = seriesList.find((s: any) => s.id === col.id || s.slug === col.id);
+                const char = characters.find((ch) => ch.id === col.id);
+                const world = worlds.find((w) => w.id === col.id);
+
                 const itemTitle =
-                  comics.find((c) => c.id === col.id)?.titleAr ||
-                  characters.find((ch) => ch.id === col.id)?.nameAr ||
-                  worlds.find((w) => w.id === col.id)?.nameAr ||
+                  comic?.titleAr ||
+                  story?.titleAr ||
+                  (ser as any)?.titleAr ||
+                  char?.nameAr ||
+                  world?.nameAr ||
                   col.id;
+                const itemCover =
+                  comic?.coverImage ||
+                  story?.coverImage ||
+                  (ser as any)?.coverImage ||
+                  char?.image ||
+                  (world as any)?.image ||
+                  (world as any)?.imageUrl ||
+                  FALLBACK_WORK_COVER;
+                const itemLink = comic
+                  ? `/comics/${comic.id}`
+                  : story
+                  ? `/stories/${story.id}`
+                  : ser
+                  ? `/series/${(ser as any).slug || (ser as any).id}`
+                  : char
+                  ? `/characters/${char.id}`
+                  : world
+                  ? `/worlds/${world.id}`
+                  : '/';
+
                 return (
-                  <div key={col.id} className="glass-panel p-5 rounded-2xl border border-soft-sand/50 dark:border-white/10 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm font-bold text-foreground font-cinzel">{itemTitle}</span>
-                      <span className="text-xs text-foreground/60 px-2 py-0.5 rounded-full bg-soft-cream dark:bg-white/5 border border-soft-sand dark:border-white/10">{col.type}</span>
-                    </div>
+                  <div key={`${col.type}_${col.id}`} className="relative group">
+                    <Link href={itemLink} className="block">
+                      <div className="glass-panel rounded-2xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 overflow-hidden shadow-md hover:-translate-y-1 transition-all duration-300">
+                        <div className="relative aspect-[3/4] overflow-hidden bg-black/40">
+                          <img
+                            src={itemCover}
+                            alt={itemTitle}
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).src = FALLBACK_WORK_COVER; }}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                          <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/75 backdrop-blur-md text-amber-300 border border-white/10">
+                            {col.type}
+                          </span>
+                        </div>
+                        <div className="p-3.5">
+                          <h4 className="text-xs sm:text-sm font-bold text-foreground font-cinzel truncate group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors">
+                            {itemTitle}
+                          </h4>
+                        </div>
+                      </div>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => removeFromCollection(col.id, col.type)}
+                      title="إزالة من المجموعة"
+                      className="absolute top-2.5 left-2.5 p-1.5 rounded-xl bg-black/65 text-red-400 hover:bg-black/90 transition-all backdrop-blur-md"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 );
               })}
