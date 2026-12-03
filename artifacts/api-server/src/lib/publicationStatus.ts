@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { supabaseAdmin } from './supabase';
 
 export type PublicationStatus = 'draft' | 'in_progress' | 'ready_to_publish' | 'published' | 'archived';
 
@@ -16,6 +17,7 @@ const DATA_FILE = path.join(DATA_DIR, 'publication_statuses.json');
 
 // In-memory cache
 let statusMap = new Map<string, PublicationRecord>();
+let lastSupabaseSync = 0;
 
 function ensureStorage() {
   try {
@@ -27,8 +29,8 @@ function ensureStorage() {
       const parsed: Record<string, PublicationRecord> = JSON.parse(raw);
       statusMap = new Map(Object.entries(parsed));
     }
-  } catch (err) {
-    console.error('Failed to initialize publication status store:', err);
+  } catch {
+    // Read-only serverless filesystems (e.g. Vercel) skip disk initialization
   }
 }
 
@@ -39,8 +41,47 @@ function persistStorage() {
     }
     const obj = Object.fromEntries(statusMap.entries());
     fs.writeFileSync(DATA_FILE, JSON.stringify(obj, null, 2), 'utf-8');
+  } catch {
+    // Expected on read-only serverless environments; Supabase audit_logs holds truth
+  }
+}
+
+async function persistStatusToSupabase(record: PublicationRecord) {
+  try {
+    await supabaseAdmin.from('audit_logs').insert({
+      action: 'publication_status_set',
+      resource_type: 'publication_status',
+      resource_id: record.id,
+      metadata: record,
+    });
   } catch (err) {
-    console.error('Failed to persist publication status store:', err);
+    console.warn('Failed to persist publication status to Supabase:', err);
+  }
+}
+
+/** Sync latest publication statuses from Supabase so Vercel serverless instances stay consistent. */
+export async function syncPublicationStatuses(force = false): Promise<void> {
+  const now = Date.now();
+  if (!force && now - lastSupabaseSync < 5000) return;
+
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('audit_logs')
+      .select('resource_id, metadata, created_at')
+      .eq('resource_type', 'publication_status')
+      .order('created_at', { ascending: true });
+
+    if (!error && Array.isArray(data)) {
+      for (const row of data) {
+        const meta = row.metadata as PublicationRecord | null;
+        if (meta && meta.id && meta.status) {
+          statusMap.set(meta.id, meta);
+        }
+      }
+      lastSupabaseSync = now;
+    }
+  } catch (err) {
+    console.warn('Failed to sync publication statuses from Supabase:', err);
   }
 }
 
@@ -60,14 +101,16 @@ export function setPublicationStatus(
   metadata?: any
 ): void {
   const existing = statusMap.get(id);
-  statusMap.set(id, {
+  const record: PublicationRecord = {
     id,
     type,
     status,
     updatedAt: new Date().toISOString(),
     metadata: { ...(existing?.metadata || {}), ...(metadata || {}) },
-  });
+  };
+  statusMap.set(id, record);
   persistStorage();
+  void persistStatusToSupabase(record);
 }
 
 export function isDraft(id: string): boolean {

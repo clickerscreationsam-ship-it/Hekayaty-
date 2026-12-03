@@ -26,14 +26,32 @@ export default function Discover() {
 
   const genres = ['all', 'أكشن', 'خيال', 'خيال علمي', 'مغامرة', 'سايبربانك', 'كوني'];
 
-  const entryPoints = comics.slice(0, 3).map((comic, idx) => ({
-    title: idx === 0 ? 'نقطة الانطلاق الأولى للمبتدئين' : idx === 1 ? 'استكشاف الأبعاد والعوالم' : 'من حكاياتي المختارة',
-    subtitle: comic.titleAr,
-    desc: comic.synopsisAr || 'المدخل الأساسي للتعرف على أبطال هذا الإصدار وبداية رحلته.',
-    link: `/comics/${comic.id}`,
-    tag: idx === 0 ? 'موصى به للبدء' : idx === 1 ? 'إصدار مميز' : 'من حكاياتي المختارة',
-    comic: comic,
-  }));
+  const entryPoints = [
+    ...comics.slice(0, 3).map((comic, idx) => ({
+      title: idx === 0 ? 'نقطة الانطلاق الأولى للمبتدئين' : idx === 1 ? 'استكشاف الأبعاد والعوالم' : 'من حكاياتي المختارة',
+      subtitle: comic.titleAr,
+      desc: comic.synopsisAr || 'المدخل الأساسي للتعرف على أبطال هذا الإصدار وبداية رحلته.',
+      link: (comic as any).targetUrl || `/comics/${comic.id}`,
+      tag: idx === 0 ? 'موصى به للبدء' : idx === 1 ? 'إصدار مميز' : 'من حكاياتي المختارة',
+      coverImage: comic.coverImage || '/assets/generated_images/comic_1.jpg',
+    })),
+    ...stories.slice(0, 3).map((story) => ({
+      title: 'مروية ورواية مقترحة',
+      subtitle: story.titleAr,
+      desc: story.synopsisAr || 'ابدأ قراءة هذه الحكاية الحصرية في كون حكاياتي.',
+      link: `/stories/${story.id}`,
+      tag: 'قصة أدبية',
+      coverImage: story.coverImage || '/assets/generated_images/hero_bg.jpg',
+    })),
+    ...series.slice(0, 3).map((s: any) => ({
+      title: 'سلسلة حكاياتي المتسلسلة',
+      subtitle: s.titleAr,
+      desc: s.descriptionAr || 'استكشف مواسم وفصول هذه السلسلة الملحمية.',
+      link: `/series/${s.slug || s.id}`,
+      tag: s.format === 'comic' ? 'سلسلة كوميكس' : 'سلسلة ملحمية',
+      coverImage: s.coverImage || '/assets/generated_images/comic_1.jpg',
+    })),
+  ].slice(0, 3);
 
   return (
     <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic" dir="rtl">
@@ -77,10 +95,10 @@ export default function Discover() {
                 className="glass-panel rounded-3xl overflow-hidden border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/40 dark:hover:border-antique-gold/50 transition-all flex flex-col justify-between shadow-md hover:shadow-xl group"
               >
                 <div>
-                  {ep.comic && (
+                  {ep.coverImage && (
                     <div className="aspect-[16/9] overflow-hidden bg-soft-cream/30 dark:bg-zinc-900 relative shadow-sm">
                       <img
-                        src={ep.comic.coverImage}
+                        src={ep.coverImage}
                         alt={ep.subtitle}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
@@ -157,7 +175,7 @@ export default function Discover() {
           <h2 className="text-xl sm:text-2xl font-bold text-foreground font-cinzel">
             السلاسل الملحمية المتكاملة
           </h2>
-          <Link href="/comics" className="text-xs text-deep-teal dark:text-antique-gold hover:underline font-semibold">
+          <Link href="/series" className="text-xs text-deep-teal dark:text-antique-gold hover:underline font-semibold">
             عرض كل السلاسل ←
           </Link>
         </div>
@@ -172,25 +190,25 @@ export default function Discover() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {series.map((s) => (
+            {series.map((s: any) => (
               <Link
                 key={s.id}
-                href={`/series/${s.id}`}
+                href={`/series/${s.slug || s.id}`}
                 className="glass-panel p-4 rounded-3xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/40 dark:hover:border-antique-gold/50 transition-all flex flex-col justify-between group shadow-md"
               >
                 <div>
                   <div className="aspect-[4/3] rounded-2xl overflow-hidden mb-3.5 bg-soft-cream/30 dark:bg-zinc-900 shadow-sm">
                     <img
-                      src={s.coverImage}
+                      src={s.coverImage || '/assets/generated_images/comic_1.jpg'}
                       alt={s.titleAr}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                   </div>
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-deep-teal/10 dark:bg-white/5 text-deep-teal dark:text-antique-gold">
-                      {s.status === 'ongoing' ? 'مستمرة' : 'مكتملة'}
+                      {s.status === 'ongoing' ? 'مستمرة' : s.status === 'completed' ? 'مكتملة' : 'متاحة'}
                     </span>
-                    <span className="text-[11px] text-foreground/50">{s.issueCount} أعداد</span>
+                    <span className="text-[11px] text-foreground/50">{s.issueCount || 1} فصول/أعداد</span>
                   </div>
                   <h3 className="text-base font-bold text-foreground font-cinzel group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors mb-1">
                     {s.titleAr}

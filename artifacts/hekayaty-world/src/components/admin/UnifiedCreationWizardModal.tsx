@@ -280,7 +280,7 @@ export function UnifiedCreationWizardModal({
           await api.updateAdminComic(comicId, comicPayload);
         } else {
           const createdComic = await api.createAdminComic(comicPayload);
-          comicId = createdComic?.id;
+          comicId = createdComic?.comic?.id || createdComic?.id;
           if (comicId) setCreatedRecordId(comicId);
         }
 
@@ -351,7 +351,7 @@ export function UnifiedCreationWizardModal({
           await api.updateAdminStory(storyId, storyPayload);
         } else {
           const createdStory = await api.createAdminStory(storyPayload);
-          storyId = createdStory?.id;
+          storyId = createdStory?.story?.id || createdStory?.id;
           if (storyId) setCreatedRecordId(storyId);
         }
 

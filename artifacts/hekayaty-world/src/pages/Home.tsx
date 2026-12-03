@@ -299,13 +299,13 @@ export default function Home() {
             {latestComics.map((comic) => (
               <Link
                 key={comic.id}
-                href={`/comics/${comic.id}`}
+                href={(comic as any).targetUrl || `/comics/${comic.id}`}
                 className="group rounded-3xl overflow-hidden bg-[#FAF5ED] dark:bg-zinc-950 border border-[#D8C5A8] dark:border-white/10 hover:border-[#087C7B] dark:hover:border-[#C5A15B]/50 p-3.5 transition-all flex flex-col justify-between shadow-md"
               >
                 <div>
                   <div className="relative aspect-[2/3] rounded-2xl overflow-hidden mb-3 bg-[#EFE5D4] dark:bg-zinc-900">
                     <img
-                      src={comic.coverImage}
+                      src={comic.coverImage || '/assets/generated_images/comic_1.jpg'}
                       alt={comic.titleAr}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
@@ -356,25 +356,25 @@ export default function Home() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {series.map((s) => (
+            {series.map((s: any) => (
               <Link
                 key={s.id}
-                href={`/series/${s.id}`}
+                href={`/series/${s.slug || s.id}`}
                 className="glass-panel p-4 rounded-3xl border border-[#D8C5A8] dark:border-white/10 hover:border-[#087C7B] dark:hover:border-[#C5A15B]/50 transition-all flex flex-col justify-between group shadow-md"
               >
                 <div>
                   <div className="aspect-[16/10] rounded-2xl overflow-hidden mb-3 bg-[#EFE5D4] dark:bg-zinc-900">
                     <img
-                      src={s.coverImage}
+                      src={s.coverImage || '/assets/generated_images/comic_1.jpg'}
                       alt={s.titleAr}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                   </div>
                   <div className="flex justify-between items-center text-[11px] text-[#604735] dark:text-zinc-400 mb-1">
                     <span className="text-[#087C7B] dark:text-[#E1C58B] font-semibold">
-                      {s.status === 'ongoing' ? 'مستمرة' : 'مكتملة'}
+                      {s.status === 'ongoing' ? 'مستمرة' : s.status === 'completed' ? 'مكتملة' : 'متاحة'}
                     </span>
-                    <span>{s.issueCount} أعداد</span>
+                    <span>{s.issueCount || 1} فصول/أعداد</span>
                   </div>
                   <h3 className="text-base font-bold text-[#2A1F17] dark:text-white group-hover:text-[#087C7B] dark:group-hover:text-[#E1C58B] transition-colors mb-1">
                     {s.titleAr}

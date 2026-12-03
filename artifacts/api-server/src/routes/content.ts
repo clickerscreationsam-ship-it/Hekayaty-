@@ -1,6 +1,6 @@
 import { Router, type IRouter } from 'express';
 import { supabaseAdmin } from '../lib/supabase';
-import { getPublicationStatus, isDraft } from '../lib/publicationStatus';
+import { getPublicationStatus, isDraft, syncPublicationStatuses } from '../lib/publicationStatus';
 import { checkUserSubscriptionStatus } from '../services/subscriptionService';
 
 const router: IRouter = Router();
@@ -225,14 +225,59 @@ router.get('/characters/:id', async (req, res) => {
   }
 });
 
+function mapSeriesPlatformToSeries(s: any, publishedEpisodesCount = 0) {
+  if (!s) return null;
+  const cls = s.classification === 'selected' ? 'hekayaty_selected' : (s.classification || 'original');
+  return {
+    ...s,
+    id: s.id,
+    slug: s.slug,
+    worldId: s.world_id,
+    titleAr: s.title_ar,
+    titleEn: s.title_en,
+    descriptionAr: s.description_ar || s.short_description_ar || '',
+    coverImage: s.cover_image_url || s.banner_image_url || '/assets/generated_images/comic_1.jpg',
+    imageUrl: s.cover_image_url || s.banner_image_url || '/assets/generated_images/comic_1.jpg',
+    classification: cls,
+    createdBy: s.author_name || s.publisher_name || 'فريق حكاياتي',
+    status: s.status || 'ongoing',
+    issueCount: publishedEpisodesCount || 1,
+    genres: s.genre ? [s.genre] : [],
+    genresAr: s.genre ? [s.genre, ...(Array.isArray(s.subgenres) ? s.subgenres : [])] : [],
+    format: s.format,
+    source: 'series_platform',
+  };
+}
+
 // ---------------------------------------------------------------------------
 // SERIES & COMICS
 // ---------------------------------------------------------------------------
 router.get('/series', async (_req, res) => {
   try {
-    const { data, error } = await supabaseAdmin.from('series').select('*');
-    if (error) return res.status(500).json({ error: error.message });
-    return res.json((data || []).map(mapSeries));
+    const [legacyRes, platformRes, episodesRes] = await Promise.all([
+      supabaseAdmin.from('series').select('*'),
+      supabaseAdmin.from('series_platform').select('*').order('created_at', { ascending: false }),
+      supabaseAdmin.from('series_episodes').select('id, series_id, status'),
+    ]);
+
+    if (legacyRes.error) return res.status(500).json({ error: legacyRes.error.message });
+
+    const legacySeries = (legacyRes.data || []).map(mapSeries);
+    const epCounts = new Map<string, number>();
+    (episodesRes.data || []).forEach((ep: any) => {
+      if (ep.status === 'published') {
+        epCounts.set(ep.series_id, (epCounts.get(ep.series_id) || 0) + 1);
+      }
+    });
+
+    const platformSeries = (platformRes.data || [])
+      .filter((s: any) => s.status !== 'draft' && s.status !== 'archived')
+      .map((s: any) => mapSeriesPlatformToSeries(s, epCounts.get(s.id) || 0));
+
+    // Merge legacy + series_platform, deduplicating by id
+    const seen = new Set(platformSeries.map((s: any) => s.id));
+    const combined = [...platformSeries, ...legacySeries.filter((s: any) => !seen.has(s.id))];
+    return res.json(combined);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -248,8 +293,25 @@ router.get('/series/:id', async (req, res) => {
       .maybeSingle();
 
     if (error) return res.status(500).json({ error: error.message });
-    if (!data) return res.status(404).json({ error: 'السلسلة غير موجودة' });
-    return res.json(mapSeries(data));
+    if (data) return res.json(mapSeries(data));
+
+    // Also look up in series_platform by id or slug
+    const { data: spData, error: spErr } = await supabaseAdmin
+      .from('series_platform')
+      .select('*')
+      .or(`id.eq.${id},slug.eq.${id}`)
+      .maybeSingle();
+
+    if (spErr) return res.status(500).json({ error: spErr.message });
+    if (!spData) return res.status(404).json({ error: 'السلسلة غير موجودة' });
+
+    const { data: eps } = await supabaseAdmin
+      .from('series_episodes')
+      .select('id, status')
+      .eq('series_id', spData.id)
+      .eq('status', 'published');
+
+    return res.json(mapSeriesPlatformToSeries(spData, eps?.length || 0));
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -262,7 +324,7 @@ async function checkIsAdmin(req: any): Promise<boolean> {
     const token = authHeader.split(' ')[1];
     const { data: { user } } = await supabaseAdmin.auth.getUser(token);
     if (!user) return false;
-    const { data: profile } = await supabaseAdmin.from('users').select('role').eq('id', user.id).maybeSingle();
+    const { data: profile } = await supabaseAdmin.from('profiles').select('role').eq('id', user.id).maybeSingle();
     return profile?.role === 'admin' || profile?.role === 'editor';
   } catch {
     return false;
@@ -271,6 +333,7 @@ async function checkIsAdmin(req: any): Promise<boolean> {
 
 router.get('/comics', async (req, res) => {
   try {
+    await syncPublicationStatuses();
     const { seriesId, worldId, classification, featured } = req.query;
     let query = supabaseAdmin.from('comics').select('*');
 
@@ -279,15 +342,104 @@ router.get('/comics', async (req, res) => {
     if (classification) query = query.eq('classification', String(classification));
     if (featured === 'true') query = query.eq('is_featured', true);
 
-    const { data, error } = await query;
-    if (error) return res.status(500).json({ error: error.message });
+    const [comicsRes, platformRes, episodesRes] = await Promise.all([
+      query,
+      supabaseAdmin.from('series_platform').select('*').order('created_at', { ascending: false }),
+      supabaseAdmin.from('series_episodes').select('*').eq('status', 'published').order('episode_number', { ascending: true }),
+    ]);
+
+    if (comicsRes.error) return res.status(500).json({ error: comicsRes.error.message });
     
     const isAdmin = await checkIsAdmin(req);
-    let items = (data || []).map(mapComic);
+    let items = (comicsRes.data || []).map(mapComic);
     if (!isAdmin) {
       items = items.filter((c: any) => !isDraft(c.id));
     }
-    return res.json(items);
+
+    // Include published comic-format series & comic episodes from series_platform
+    const platformSeriesList = (platformRes.data || []).filter(
+      (s: any) => s.status !== 'draft' && s.status !== 'archived'
+    );
+    const seriesById = new Map<string, any>(platformSeriesList.map((s: any) => [s.id, s]));
+    const comicEpisodes = (episodesRes.data || []).filter(
+      (ep: any) => ep.content_type === 'comic' && seriesById.has(ep.series_id)
+    );
+
+    const seriesWithComicEps = new Set<string>();
+    const platformComics: any[] = [];
+
+    for (const ep of comicEpisodes) {
+      const parent = seriesById.get(ep.series_id);
+      if (!parent) continue;
+      seriesWithComicEps.add(parent.id);
+      const cls = parent.classification === 'selected' ? 'hekayaty_selected' : (parent.classification || 'original');
+      platformComics.push({
+        id: ep.id,
+        seriesId: parent.id,
+        seriesTitle: parent.title_ar,
+        worldId: parent.world_id,
+        worldNameAr: parent.world_name_ar,
+        titleAr: ep.title_ar,
+        titleEn: ep.title_en || ep.title_ar,
+        issueNumber: ep.episode_number || 1,
+        synopsisAr: ep.short_description_ar || parent.short_description_ar || parent.description_ar || '',
+        writer: parent.author_name || 'فريق حكاياتي',
+        artist: parent.artist_name || 'فريق حكاياتي',
+        year: new Date(ep.publication_date || ep.created_at || Date.now()).getFullYear(),
+        genresAr: parent.genre ? [parent.genre, ...(Array.isArray(parent.subgenres) ? parent.subgenres : [])] : ['كوميكس'],
+        coverImage: ep.cover_image_url || parent.cover_image_url || '/assets/generated_images/comic_1.jpg',
+        imageUrl: ep.cover_image_url || parent.cover_image_url || '/assets/generated_images/comic_1.jpg',
+        rating: Number(parent.rating) || 5.0,
+        pageCount: Array.isArray(ep.comic_pages) && ep.comic_pages.length > 0 ? ep.comic_pages.length : 24,
+        classification: cls,
+        createdBy: parent.author_name || 'فريق حكاياتي',
+        isFeatured: !!parent.is_featured,
+        isFree: !ep.access_level || ep.access_level === 'free',
+        status: 'published',
+        targetUrl: `/series/${parent.slug || parent.id}/read/${ep.id}`,
+        source: 'series_platform_episode',
+      });
+    }
+
+    for (const s of platformSeriesList) {
+      if ((s.format === 'comic' || s.format === 'hybrid') && !seriesWithComicEps.has(s.id)) {
+        const cls = s.classification === 'selected' ? 'hekayaty_selected' : (s.classification || 'original');
+        platformComics.push({
+          id: s.id,
+          seriesId: s.id,
+          seriesTitle: s.title_ar,
+          worldId: s.world_id,
+          worldNameAr: s.world_name_ar,
+          titleAr: s.title_ar,
+          titleEn: s.title_en || s.title_ar,
+          issueNumber: 1,
+          synopsisAr: s.short_description_ar || s.description_ar || '',
+          writer: s.author_name || 'فريق حكاياتي',
+          artist: s.artist_name || 'فريق حكاياتي',
+          year: new Date(s.created_at || Date.now()).getFullYear(),
+          genresAr: s.genre ? [s.genre, ...(Array.isArray(s.subgenres) ? s.subgenres : [])] : ['كوميكس'],
+          coverImage: s.cover_image_url || s.banner_image_url || '/assets/generated_images/comic_1.jpg',
+          imageUrl: s.cover_image_url || s.banner_image_url || '/assets/generated_images/comic_1.jpg',
+          rating: Number(s.rating) || 5.0,
+          pageCount: 24,
+          classification: cls,
+          createdBy: s.author_name || 'فريق حكاياتي',
+          isFeatured: !!s.is_featured,
+          isFree: true,
+          status: 'published',
+          targetUrl: `/series/${s.slug || s.id}`,
+          source: 'series_platform',
+        });
+      }
+    }
+
+    let filteredPlatform = platformComics;
+    if (seriesId) filteredPlatform = filteredPlatform.filter((c) => c.seriesId === String(seriesId));
+    if (worldId) filteredPlatform = filteredPlatform.filter((c) => c.worldId === String(worldId));
+    if (classification) filteredPlatform = filteredPlatform.filter((c) => c.classification === String(classification));
+    if (featured === 'true') filteredPlatform = filteredPlatform.filter((c) => c.isFeatured);
+
+    return res.json([...items, ...filteredPlatform]);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -295,6 +447,7 @@ router.get('/comics', async (req, res) => {
 
 router.get('/comics/:id', async (req, res) => {
   try {
+    await syncPublicationStatuses();
     const { id } = req.params;
     const { data, error } = await supabaseAdmin
       .from('comics')
@@ -319,6 +472,7 @@ router.get('/comics/:id', async (req, res) => {
 // Protected Comic Reader Pages with Entitlement Guard
 router.get('/comics/:id/pages', async (req, res) => {
   try {
+    await syncPublicationStatuses();
     const { id } = req.params;
     const { data } = await supabaseAdmin.from('comics').select('*').eq('id', id).maybeSingle();
     const comic = data ? mapComic(data) : null;
@@ -384,6 +538,7 @@ router.get('/comics/:id/pages', async (req, res) => {
 // ---------------------------------------------------------------------------
 router.get('/stories', async (req, res) => {
   try {
+    await syncPublicationStatuses();
     const { worldId, classification, featured } = req.query;
     let query = supabaseAdmin.from('stories').select('*');
 
@@ -407,6 +562,7 @@ router.get('/stories', async (req, res) => {
 
 router.get('/stories/:id', async (req, res) => {
   try {
+    await syncPublicationStatuses();
     const { id } = req.params;
     const { data, error } = await supabaseAdmin
       .from('stories')
@@ -431,6 +587,7 @@ router.get('/stories/:id', async (req, res) => {
 // Protected Story/Novel Chapters Endpoint with Server-Side Entitlement Guard
 router.get('/stories/:id/chapters', async (req, res) => {
   try {
+    await syncPublicationStatuses();
     const { id } = req.params;
     const { data: story, error } = await supabaseAdmin
       .from('stories')

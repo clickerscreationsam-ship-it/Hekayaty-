@@ -418,11 +418,12 @@ export default function PublishingStudio() {
       setIsCreatingNewNovel(false);
       setNewNovelTitle('');
       await fetchAllWorks();
-      if (res && res.id) {
-        setSelectedStoryId(res.id);
-        setSelectedStory(res);
-        setStoryTitle(res.title || newNovelTitle);
-        loadStoryChapters(res.id);
+      const createdStory = res?.story || res;
+      if (createdStory && createdStory.id) {
+        setSelectedStoryId(createdStory.id);
+        setSelectedStory(createdStory);
+        setStoryTitle(createdStory.title || createdStory.title_ar || newNovelTitle);
+        loadStoryChapters(createdStory.id);
       }
     } catch (err: any) {
       toast({ title: 'تعذر إنشاء الرواية', description: err.message, variant: 'destructive' });
@@ -565,11 +566,12 @@ export default function PublishingStudio() {
       setIsCreatingNewComic(false);
       setNewComicTitle('');
       await fetchAllWorks();
-      if (res && res.id) {
-        setSelectedComicId(res.id);
-        setSelectedComic(res);
-        setComicTitle(res.title || newComicTitle);
-        loadComicPages(res.id);
+      const createdComic = res?.comic || res;
+      if (createdComic && createdComic.id) {
+        setSelectedComicId(createdComic.id);
+        setSelectedComic(createdComic);
+        setComicTitle(createdComic.title || createdComic.title_ar || newComicTitle);
+        loadComicPages(createdComic.id);
       }
     } catch (err: any) {
       toast({ title: 'تعذر إنشاء الكوميكس', description: err.message, variant: 'destructive' });

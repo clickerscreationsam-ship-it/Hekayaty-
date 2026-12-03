@@ -1,7 +1,7 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { supabaseAdmin } from '../lib/supabase';
-import { getPublicationStatus, setPublicationStatus, isDraft, isPublished } from '../lib/publicationStatus';
+import { getPublicationStatus, setPublicationStatus, isDraft, isPublished, syncPublicationStatuses } from '../lib/publicationStatus';
 
 function toValidUuidOrNull(val: any): string | null {
   if (!val || typeof val !== 'string') return null;
@@ -382,10 +382,13 @@ router.delete('/characters/:id', async (req, res) => {
 // 4. CONTENT CRUD: COMICS & SERIES STUDIO
 // ---------------------------------------------------------------------------
 router.get('/comics', async (_req, res) => {
+  await syncPublicationStatuses();
   const { data, error } = await supabaseAdmin.from('comics').select('*, series(title_ar)').order('created_at', { ascending: false });
   if (error) return res.status(500).json({ error: error.message });
   const mapped = (data || []).map((c: any) => ({
     ...c,
+    title: c.title_ar || c.title_en || c.id,
+    slug: c.slug || c.id,
     status: getPublicationStatus(c.id),
   }));
   return res.json(mapped);
@@ -601,10 +604,13 @@ router.delete('/comics/:id', async (req, res) => {
 // 5. CONTENT CRUD: STORIES & NOVELS
 // ---------------------------------------------------------------------------
 router.get('/stories', async (_req, res) => {
+  await syncPublicationStatuses();
   const { data, error } = await supabaseAdmin.from('stories').select('*, worlds(name_ar)').order('created_at', { ascending: false });
   if (error) return res.status(500).json({ error: error.message });
   const mapped = (data || []).map((s: any) => ({
     ...s,
+    title: s.title_ar || s.title_en || s.id,
+    slug: s.slug || s.id,
     status: getPublicationStatus(s.id),
   }));
   return res.json(mapped);

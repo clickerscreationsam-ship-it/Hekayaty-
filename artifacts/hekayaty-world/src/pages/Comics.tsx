@@ -74,9 +74,11 @@ function ComicCard({ comic, index }: { comic: Comic; index: number }) {
   const clsLabel = classificationLabel(comic);
   const clsColor = classificationColor(comic);
 
-  const coverStyle = comic.coverImage.startsWith('linear-gradient')
-    ? { background: comic.coverImage }
-    : { backgroundImage: `url(${comic.coverImage})` };
+  const coverImg = comic.coverImage || '/assets/generated_images/comic_1.jpg';
+  const coverStyle = coverImg.startsWith('linear-gradient')
+    ? { background: coverImg }
+    : { backgroundImage: `url(${coverImg})` };
+  const targetHref = (comic as any).targetUrl || `/comics/${comic.id}`;
 
   return (
     <motion.div
@@ -85,7 +87,7 @@ function ComicCard({ comic, index }: { comic: Comic; index: number }) {
       transition={{ delay: index * 0.06, duration: 0.4 }}
       className="group"
     >
-      <Link href={`/comics/${comic.id}`}>
+      <Link href={targetHref}>
         <div className="cursor-pointer">
           {/* Cover */}
           <div className="relative aspect-[2/3] rounded-xl overflow-hidden border border-soft-sand/50 dark:border-white/10 group-hover:border-deep-teal/60 dark:group-hover:border-antique-gold/60 transition-all duration-300 shadow-md group-hover:shadow-xl">
@@ -145,7 +147,7 @@ function ComicCard({ comic, index }: { comic: Comic; index: number }) {
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function Comics() {
-  const { data: comics = [] } = useComics();
+  const { data: comics = [], isLoading } = useComics();
   const [search, setSearch] = useState('');
   const [genre, setGenre] = useState('الكل');
   const [classification, setClassification] = useState('الكل');
@@ -161,7 +163,7 @@ export default function Comics() {
       else if (c.worldId) names.add(c.worldId);
     });
     return ['الكل', ...Array.from(names)];
-  }, []);
+  }, [comics]);
 
   const filtered = useMemo(() => {
     let list = [...comics];
@@ -197,14 +199,14 @@ export default function Comics() {
 
     // sort
     list.sort((a, b) => {
-      if (sort === 'newest') return b.year - a.year;
-      if (sort === 'oldest') return a.year - b.year;
-      if (sort === 'rating') return b.rating - a.rating;
+      if (sort === 'newest') return (b.year || 0) - (a.year || 0);
+      if (sort === 'oldest') return (a.year || 0) - (b.year || 0);
+      if (sort === 'rating') return (b.rating || 0) - (a.rating || 0);
       return 0;
     });
 
     return list;
-  }, [search, genre, classification, sort, worldFilter]);
+  }, [comics, search, genre, classification, sort, worldFilter]);
 
   const grouped = useMemo(() => groupBySeries(filtered), [filtered]);
 
@@ -379,7 +381,11 @@ export default function Comics() {
         </motion.div>
 
         {/* ── Results ── */}
-        {filtered.length === 0 ? (
+        {isLoading ? (
+          <div className="flex justify-center py-24">
+            <div className="w-10 h-10 rounded-full border-4 border-deep-teal/30 border-t-deep-teal dark:border-antique-gold/30 dark:border-t-antique-gold animate-spin" />
+          </div>
+        ) : filtered.length === 0 ? (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
