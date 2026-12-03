@@ -113,10 +113,12 @@ let inMemorySeries: SeriesItem[] = [];
 let inMemorySeasons: SeriesSeason[] = [];
 let inMemoryEpisodes: SeriesEpisode[] = [];
 let isStoreInitialized = false;
+let lastStoreLoadTime = 0;
 
-// Helper to load from Supabase or maintain clean persistent state
+// Helper to load from Supabase with a short TTL so serverless instances stay in sync
 async function ensureStoreLoaded(force = false) {
-  if (isStoreInitialized && !force) return;
+  const now = Date.now();
+  if (isStoreInitialized && !force && now - lastStoreLoadTime < 5000) return;
   try {
     const [seriesRes, seasonsRes, episodesRes] = await Promise.all([
       supabaseAdmin.from('series_platform').select('*').order('created_at', { ascending: false }),
@@ -134,6 +136,7 @@ async function ensureStoreLoaded(force = false) {
       inMemoryEpisodes = episodesRes.data;
     }
     isStoreInitialized = true;
+    lastStoreLoadTime = now;
   } catch (err) {
     // If Supabase table is not yet created, maintain clean empty memory store
     isStoreInitialized = true;
