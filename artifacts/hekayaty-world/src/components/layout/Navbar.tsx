@@ -39,6 +39,11 @@ export function Navbar() {
   const { setSearchOpen, setNotificationsOpen, theme, toggleTheme } = useAppStore();
   const { user, isAuthenticated, logout } = useAuthStore();
   const [unreadCount, setUnreadCount] = useState(0);
+  const [avatarImgError, setAvatarImgError] = useState(false);
+
+  useEffect(() => {
+    setAvatarImgError(false);
+  }, [user?.avatarUrl]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -284,11 +289,20 @@ export function Navbar() {
                     href="/profile"
                     className="flex items-center gap-1.5 p-1 sm:p-1.5 sm:pr-2.5 rounded-xl bg-[#EFE5D4] dark:bg-white/[0.06] hover:bg-[#E2D4BF] dark:hover:bg-white/[0.12] border border-[#D8C5A8] dark:border-white/10 text-[#2C241E] dark:text-zinc-200 transition-all duration-200 shadow-sm"
                   >
-                    <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-gradient-to-br from-[#087C7B] to-[#119B98] dark:from-[#C5A15B] dark:to-[#927849] flex items-center justify-center text-white dark:text-black font-bold text-xs shadow-sm">
-                      {user.displayName.charAt(0)}
+                    <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg overflow-hidden bg-gradient-to-br from-[#087C7B] to-[#119B98] dark:from-[#C5A15B] dark:to-[#927849] flex items-center justify-center text-white dark:text-black font-bold text-xs shadow-sm shrink-0">
+                      {user.avatarUrl && !avatarImgError ? (
+                        <img
+                          src={user.avatarUrl}
+                          alt={user.displayName || 'Avatar'}
+                          onError={() => setAvatarImgError(true)}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        (user.displayName || 'م').charAt(0)
+                      )}
                     </div>
                     <span className="hidden md:inline text-xs font-arabic font-bold text-[#2C241E] dark:text-zinc-200 max-w-[90px] truncate">
-                      {user.displayName.split(' ')[0]}
+                      {(user.displayName || 'مستكشف').split(' ')[0]}
                     </span>
                     <ChevronDown className="hidden sm:inline w-3 h-3 text-[#2C241E] dark:text-zinc-300" />
                   </Link>
@@ -414,11 +428,20 @@ export function Navbar() {
                   {isAuthenticated && user ? (
                     <div className="flex items-center justify-between w-full">
                       <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-deep-teal dark:bg-antique-gold text-white dark:text-midnight-navy font-bold flex items-center justify-center text-xs">
-                          {user.displayName.charAt(0)}
+                        <div className="w-8 h-8 rounded-xl overflow-hidden bg-deep-teal dark:bg-antique-gold text-white dark:text-midnight-navy font-bold flex items-center justify-center text-xs shrink-0">
+                          {user.avatarUrl && !avatarImgError ? (
+                            <img
+                              src={user.avatarUrl}
+                              alt={user.displayName || 'Avatar'}
+                              onError={() => setAvatarImgError(true)}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            (user.displayName || 'م').charAt(0)
+                          )}
                         </div>
                         <div className="flex flex-col">
-                          <span className="text-xs font-bold text-foreground">{user.displayName}</span>
+                          <span className="text-xs font-bold text-foreground">{user.displayName || 'مستكشف حكاياتي'}</span>
                           <span className="text-[10px] text-foreground/60">{user.email}</span>
                         </div>
                       </div>

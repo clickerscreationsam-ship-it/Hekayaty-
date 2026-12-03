@@ -21,7 +21,7 @@ interface AuthState {
   login: (credentials: { email: string; password: string }) => Promise<{ success: boolean; error?: string }>;
   register: (payload: { email: string; password: string; displayName: string; role?: string }) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
-  updateProfile: (data: { displayName?: string; bio?: string; avatarUrl?: string }) => Promise<{ success: boolean; error?: string }>;
+  updateProfile: (data: { displayName?: string; bio?: string; avatarUrl?: string | null }) => Promise<{ success: boolean; error?: string }>;
   changePassword: (data: { currentPassword: string; newPassword: string }) => Promise<{ success: boolean; error?: string }>;
   deactivateAccount: () => Promise<{ success: boolean; error?: string }>;
 }

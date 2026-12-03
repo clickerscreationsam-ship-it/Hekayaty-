@@ -354,21 +354,62 @@ router.post('/change-password', requireAuth, async (req, res) => {
 // ---------------------------------------------------------------------------
 router.put('/profile', requireAuth, async (req, res) => {
   try {
-    const { displayName, bio, avatarUrl } = req.body;
+    const { displayName, bio, avatarUrl } = req.body ?? {};
     const userId = req.user!.id;
 
-    const updates: any = {
+    const updates: Record<string, any> = {
       updated_at: new Date().toISOString(),
     };
 
-    if (displayName && typeof displayName === 'string') {
-      updates.display_name = displayName.trim();
+    if (displayName !== undefined) {
+      if (typeof displayName !== 'string') {
+        return res.status(400).json({ error: 'صيغة الاسم غير صالحة' });
+      }
+      const trimmed = displayName.trim();
+      if (!trimmed || trimmed.length < 2) {
+        return res.status(400).json({ error: 'يجب ألا يقل الاسم المعروض عن حرفين' });
+      }
+      if (trimmed.length > 60) {
+        return res.status(400).json({ error: 'الاسم المعروض طويل جداً (الحد الأقصى 60 حرفاً)' });
+      }
+      updates.display_name = trimmed;
     }
+
     if (bio !== undefined) {
-      updates.bio = bio;
+      if (bio === null || bio === '') {
+        updates.bio = null;
+      } else {
+        const trimmedBio = String(bio).trim();
+        if (trimmedBio.length > 500) {
+          return res.status(400).json({ error: 'النبذة التعريفية طويلة جداً (الحد الأقصى 500 حرف)' });
+        }
+        updates.bio = trimmedBio || null;
+      }
     }
+
     if (avatarUrl !== undefined) {
-      updates.avatar_url = avatarUrl;
+      if (avatarUrl === null || avatarUrl === '') {
+        updates.avatar_url = null;
+      } else if (typeof avatarUrl === 'string') {
+        const trimmedAvatar = avatarUrl.trim();
+        if (!trimmedAvatar) {
+          updates.avatar_url = null;
+        } else if (
+          !trimmedAvatar.startsWith('https://') &&
+          !trimmedAvatar.startsWith('http://') &&
+          !trimmedAvatar.startsWith('/')
+        ) {
+          return res.status(400).json({ error: 'رابط الصورة الشخصية غير صالح' });
+        } else {
+          updates.avatar_url = trimmedAvatar;
+        }
+      } else {
+        return res.status(400).json({ error: 'رابط الصورة الشخصية غير صالح' });
+      }
+    }
+
+    if (Object.keys(updates).length === 1) {
+      return res.status(400).json({ error: 'لم يتم إرسال أي بيانات للتحديث' });
     }
 
     const { data: updatedProfile, error } = await supabaseAdmin
@@ -381,6 +422,17 @@ router.put('/profile', requireAuth, async (req, res) => {
     if (error) {
       return res.status(400).json({ error: error.message || 'فشل تحديث الملف الشخصي' });
     }
+
+    // Best-effort sync to Supabase Auth metadata while preserving role
+    supabaseAdmin.auth.admin
+      .updateUserById(userId, {
+        user_metadata: {
+          displayName: updatedProfile.display_name,
+          avatarUrl: updatedProfile.avatar_url,
+          role: updatedProfile.role,
+        },
+      })
+      .catch(() => {});
 
     return res.json({
       message: 'تم تحديث الملف الشخصي بنجاح',

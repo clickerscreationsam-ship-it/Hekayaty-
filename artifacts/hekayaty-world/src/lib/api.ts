@@ -33,7 +33,8 @@ async function safeFetch<T>(url: string, options?: RequestInit, fallback?: T): P
     });
     if (!res.ok) {
       if (fallback !== undefined) return fallback;
-      throw new Error(`API error: ${res.status} ${res.statusText}`);
+      const errData = await res.json().catch(() => null);
+      throw new Error(errData?.error || errData?.message || `API error: ${res.status} ${res.statusText}`);
     }
     return await res.json();
   } catch (err) {
@@ -195,7 +196,7 @@ export const api = {
       body: JSON.stringify(data),
     });
   },
-  async updateProfile(data: { displayName?: string; bio?: string; avatarUrl?: string }) {
+  async updateProfile(data: { displayName?: string; bio?: string; avatarUrl?: string | null }) {
     return safeFetch<any>(`${BASE_URL}/auth/profile`, {
       method: 'PUT',
       body: JSON.stringify(data),

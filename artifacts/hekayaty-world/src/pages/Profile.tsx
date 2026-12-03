@@ -32,16 +32,79 @@ import {
   CreditCard,
   Ticket,
   Calendar,
+  Pencil,
+  X,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useAppStore } from '@/stores/useAppStore';
 import { useComics, useCharacters, useWorlds, useStories } from '@/lib/hooks';
+import { useToast } from '@/hooks/use-toast';
 import { api } from '@/lib/api';
 
 const CLOUDINARY_CLOUD = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'x2f63nf1';
 
+async function prepareAvatarDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('يرجى اختيار ملف صورة صالح (JPG, PNG, WEBP, GIF)');
+  }
+
+  // Keep small GIFs intact so animation is preserved
+  if (file.type === 'image/gif' && file.size <= 2 * 1024 * 1024) {
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('تعذر معالجة الصورة، يرجى اختيار صورة بصيغة JPG أو PNG أو WEBP'));
+      el.src = objectUrl;
+    });
+
+    const MAX_DIM = 512;
+    let width = img.naturalWidth || img.width || MAX_DIM;
+    let height = img.naturalHeight || img.height || MAX_DIM;
+    if (width > MAX_DIM || height > MAX_DIM) {
+      const scale = Math.min(MAX_DIM / width, MAX_DIM / height);
+      width = Math.max(1, Math.round(width * scale));
+      height = Math.max(1, Math.round(height * scale));
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('المتصفح لا يدعم معالجة الصور');
+    }
+
+    if (file.type === 'image/png' || file.type === 'image/webp') {
+      ctx.drawImage(img, 0, 0, width, height);
+      const pngDataUrl = canvas.toDataURL('image/png');
+      if (pngDataUrl.length <= 2_000_000) {
+        return pngDataUrl;
+      }
+      ctx.clearRect(0, 0, width, height);
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', 0.88);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export default function Profile() {
   const [, setLocation] = useLocation();
+  const { toast } = useToast();
   const { user, isAuthenticated, logout, updateProfile, changePassword, deactivateAccount } = useAuthStore();
   const { readingProgress, favorites, collections, removeFromFavorites, removeFromCollection } = useAppStore();
 
@@ -84,9 +147,11 @@ export default function Profile() {
   const [bio, setBio] = useState(user?.bio || '');
   const [profileMsg, setProfileMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
 
   // Avatar Upload State
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
+  const [avatarError, setAvatarError] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -113,6 +178,7 @@ export default function Profile() {
       setDisplayName(user.displayName || '');
       setBio(user.bio || '');
       setAvatarUrl(user.avatarUrl || '');
+      setAvatarError(false);
     }
   }, [user]);
 
@@ -158,38 +224,105 @@ export default function Profile() {
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
     setUploadingAvatar(true);
+    setProfileMsg(null);
     try {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64 = reader.result as string;
-        const result = await api.uploadMedia(base64, 'avatars');
-        if (result?.url) {
-          setAvatarUrl(result.url);
-          await updateProfile({ displayName, bio, avatarUrl: result.url });
-          setProfileMsg({ type: 'success', text: 'تم تحديث الصورة الشخصية بنجاح!' });
-        }
-        setUploadingAvatar(false);
-      };
-      reader.readAsDataURL(file);
-    } catch {
-      setProfileMsg({ type: 'error', text: 'فشل رفع الصورة. حاول مرة أخرى.' });
+      const dataUrl = await prepareAvatarDataUrl(file);
+      const result = await api.uploadMedia(dataUrl, 'avatars');
+      if (!result?.url) {
+        throw new Error('لم يتم استلام رابط الصورة من الخادم');
+      }
+
+      const saveRes = await updateProfile({ avatarUrl: result.url });
+      if (!saveRes.success) {
+        throw new Error(saveRes.error || 'فشل حفظ الصورة في ملفك الشخصي');
+      }
+
+      setAvatarUrl(result.url);
+      setAvatarError(false);
+      setProfileMsg({ type: 'success', text: 'تم تحديث الصورة الشخصية بنجاح!' });
+      toast({
+        title: 'تم تحديث الصورة الشخصية',
+        description: 'تم رفع وحفظ صورتك الجديدة في ملفك الشخصي.',
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'فشل رفع الصورة. حاول مرة أخرى.';
+      setProfileMsg({ type: 'error', text: msg });
+      toast({
+        title: 'فشل تحديث الصورة',
+        description: msg,
+        variant: 'destructive',
+      });
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setUploadingAvatar(true);
+    setProfileMsg(null);
+    try {
+      const res = await updateProfile({ avatarUrl: null });
+      if (!res.success) {
+        throw new Error(res.error || 'فشل إزالة الصورة الشخصية');
+      }
+      setAvatarUrl('');
+      setAvatarError(false);
+      setProfileMsg({ type: 'success', text: 'تمت إزالة الصورة الشخصية بنجاح!' });
+      toast({
+        title: 'تمت إزالة الصورة',
+        description: 'تم استعادة الصورة الافتراضية لملفك الشخصي.',
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'فشل إزالة الصورة الشخصية';
+      setProfileMsg({ type: 'error', text: msg });
+      toast({
+        title: 'خطأ',
+        description: msg,
+        variant: 'destructive',
+      });
+    } finally {
       setUploadingAvatar(false);
     }
   };
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setProfileLoading(true);
     setProfileMsg(null);
-    const res = await updateProfile({ displayName, bio, avatarUrl });
-    if (res.success) {
-      setProfileMsg({ type: 'success', text: 'تم تحديث بيانات ملفك الشخصي بنجاح!' });
-    } else {
-      setProfileMsg({ type: 'error', text: res.error || 'فشل تحديث البيانات' });
+
+    const trimmedName = displayName.trim();
+    if (trimmedName.length < 2) {
+      const msg = 'يجب ألا يقل الاسم المعروض عن حرفين';
+      setProfileMsg({ type: 'error', text: msg });
+      toast({ title: 'بيانات غير مكتملة', description: msg, variant: 'destructive' });
+      return;
     }
-    setProfileLoading(false);
+
+    setProfileLoading(true);
+    try {
+      const res = await updateProfile({
+        displayName: trimmedName,
+        bio: bio.trim(),
+        avatarUrl: avatarUrl || null,
+      });
+      if (res.success) {
+        setProfileMsg({ type: 'success', text: 'تم تحديث بيانات ملفك الشخصي بنجاح!' });
+        toast({
+          title: 'تم حفظ التعديلات',
+          description: 'تم تحديث اسمك وبيانات ملفك الشخصي بنجاح.',
+        });
+        setEditModalOpen(false);
+      } else {
+        const msg = res.error || 'فشل تحديث البيانات';
+        setProfileMsg({ type: 'error', text: msg });
+        toast({ title: 'فشل الحفظ', description: msg, variant: 'destructive' });
+      }
+    } finally {
+      setProfileLoading(false);
+    }
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -254,17 +387,35 @@ export default function Profile() {
     return { cls: map[s] || 'bg-zinc-500/20 text-zinc-400', label: labels[s] || s };
   };
 
-  const displayAvatar = avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.displayName || 'H')}&background=087C7B&color=fff&size=200&font-size=0.4`;
+  const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.displayName || 'H')}&background=087C7B&color=fff&size=200&font-size=0.4`;
+  const displayAvatar = (!avatarError && avatarUrl) ? avatarUrl : fallbackAvatar;
 
   return (
     <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1200px] mx-auto font-arabic" dir="rtl">
       {/* Profile Header */}
       <div className="glass-panel p-6 sm:p-10 rounded-3xl border border-soft-sand/50 dark:border-white/10 mb-10 shadow-xl flex flex-col sm:flex-row items-center sm:items-start gap-6 text-center sm:text-right">
         {/* Avatar with Upload */}
-        <div className="relative shrink-0">
-          <div className="w-24 h-24 rounded-3xl overflow-hidden border-2 border-deep-teal dark:border-antique-gold bg-background shadow-md">
-            <img src={displayAvatar} alt="Avatar" className="w-full h-full object-cover" />
-          </div>
+        <div className="relative shrink-0 group">
+          <button
+            type="button"
+            onClick={() => isAuthenticated && fileInputRef.current?.click()}
+            disabled={!isAuthenticated || uploadingAvatar}
+            title={isAuthenticated ? 'اضغط لتغيير الصورة الشخصية' : undefined}
+            className="w-24 h-24 rounded-3xl overflow-hidden border-2 border-deep-teal dark:border-antique-gold bg-background shadow-md block relative disabled:cursor-default focus:outline-none focus:ring-2 focus:ring-deep-teal dark:focus:ring-antique-gold"
+          >
+            <img
+              src={displayAvatar}
+              alt={user?.displayName || 'Avatar'}
+              onError={() => setAvatarError(true)}
+              className="w-full h-full object-cover"
+            />
+            {isAuthenticated && (
+              <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-[10px] font-bold gap-1">
+                {uploadingAvatar ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+                <span>{uploadingAvatar ? 'جاري الرفع' : 'تغيير'}</span>
+              </div>
+            )}
+          </button>
           {isAuthenticated && (
             <button
               type="button"
@@ -333,6 +484,19 @@ export default function Profile() {
         <div className="flex flex-col gap-2 shrink-0">
           {isAuthenticated ? (
             <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileMsg(null);
+                  setDisplayName(user?.displayName || '');
+                  setBio(user?.bio || '');
+                  setEditModalOpen(true);
+                }}
+                className="px-4 py-2 rounded-xl border border-deep-teal/40 dark:border-antique-gold/40 bg-deep-teal/10 dark:bg-antique-gold/10 text-deep-teal dark:text-antique-gold hover:bg-deep-teal/15 dark:hover:bg-antique-gold/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>تعديل الاسم والصورة</span>
+              </button>
               {isAdmin ? (
                 <Link href="/admin" className="px-4 py-2 rounded-xl bg-gradient-to-r from-deep-teal to-[#119B98] dark:from-antique-gold dark:to-[#927849] text-white dark:text-midnight-navy text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:scale-[1.02] transition-transform">
                   <Shield className="w-3.5 h-3.5" />
@@ -1118,12 +1282,23 @@ export default function Profile() {
             {/* Avatar Upload in Settings */}
             <div>
               <label className="block text-xs font-bold text-foreground/80 mb-2">الصورة الشخصية</label>
-              <div className="flex items-center gap-4">
-                <img src={displayAvatar} alt="Avatar" className="w-16 h-16 rounded-2xl object-cover border-2 border-deep-teal/30 dark:border-antique-gold/30" />
+              <div className="flex flex-wrap items-center gap-3">
+                <img
+                  src={displayAvatar}
+                  alt={user?.displayName || 'Avatar'}
+                  onError={() => setAvatarError(true)}
+                  className="w-16 h-16 rounded-2xl object-cover border-2 border-deep-teal/30 dark:border-antique-gold/30"
+                />
                 <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploadingAvatar} className="px-4 py-2 rounded-xl border border-deep-teal/40 dark:border-antique-gold/40 text-deep-teal dark:text-antique-gold text-xs font-semibold flex items-center gap-2 hover:bg-deep-teal/5 dark:hover:bg-antique-gold/5 transition-all disabled:opacity-50">
                   {uploadingAvatar ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                  {uploadingAvatar ? 'جاري الرفع...' : 'رفع صورة جديدة'}
+                  {uploadingAvatar ? 'جاري الرفع...' : 'تغيير الصورة'}
                 </button>
+                {avatarUrl && (
+                  <button type="button" onClick={handleRemoveAvatar} disabled={uploadingAvatar} className="px-3 py-2 rounded-xl border border-red-500/30 text-red-500 text-xs font-semibold flex items-center gap-1.5 hover:bg-red-500/10 transition-all disabled:opacity-50">
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>إزالة الصورة</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1225,6 +1400,128 @@ export default function Profile() {
           </div>
         </div>
       )}
+
+      {/* ══ Quick Edit Profile Modal (Name & Photo) ══ */}
+      <AnimatePresence>
+        {editModalOpen && isAuthenticated && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            onClick={() => setEditModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              transition={{ duration: 0.2 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[#FAF5EB] dark:bg-[#0F1B2A] border border-soft-sand/60 dark:border-white/15 p-6 sm:p-7 shadow-2xl space-y-5"
+            >
+              <div className="flex items-center justify-between border-b border-soft-sand/40 dark:border-white/10 pb-3">
+                <h3 className="text-base font-bold text-foreground font-cinzel flex items-center gap-2">
+                  <Pencil className="w-4 h-4 text-deep-teal dark:text-antique-gold" />
+                  <span>تعديل الاسم والصورة الشخصية</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditModalOpen(false)}
+                  aria-label="إغلاق"
+                  className="w-8 h-8 rounded-xl bg-soft-cream/80 dark:bg-white/5 hover:bg-soft-sand/40 dark:hover:bg-white/10 flex items-center justify-center text-foreground/70"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {profileMsg && (
+                <div className={`p-3 rounded-2xl text-xs flex items-center gap-2 border ${profileMsg.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400'}`}>
+                  {profileMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+                  <span>{profileMsg.text}</span>
+                </div>
+              )}
+
+              {/* Photo Picker Section */}
+              <div className="flex items-center gap-4 p-3.5 rounded-2xl bg-soft-cream/70 dark:bg-white/[0.03] border border-soft-sand/40 dark:border-white/10">
+                <img
+                  src={displayAvatar}
+                  alt={user?.displayName || 'Avatar'}
+                  onError={() => setAvatarError(true)}
+                  className="w-16 h-16 rounded-2xl object-cover border-2 border-deep-teal/40 dark:border-antique-gold/40 shrink-0"
+                />
+                <div className="flex flex-col gap-2 flex-1">
+                  <span className="text-xs font-bold text-foreground/80">الصورة الشخصية</span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploadingAvatar}
+                      className="px-3 py-1.5 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy text-xs font-bold flex items-center gap-1.5 hover:brightness-105 transition-all disabled:opacity-50"
+                    >
+                      {uploadingAvatar ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+                      <span>{uploadingAvatar ? 'جاري الرفع...' : 'تغيير الصورة'}</span>
+                    </button>
+                    {avatarUrl && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveAvatar}
+                        disabled={uploadingAvatar}
+                        className="px-3 py-1.5 rounded-xl border border-red-500/30 text-red-500 text-xs font-semibold flex items-center gap-1 hover:bg-red-500/10 transition-all disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>إزالة</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <form onSubmit={handleUpdateProfile} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-foreground/80 mb-1.5">الاسم المعروض</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={60}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="اكتب اسمك الذي يظهر في المنصة..."
+                    className="w-full px-4 py-2.5 rounded-xl bg-soft-cream/80 dark:bg-white/[0.04] border border-soft-sand dark:border-white/10 text-foreground text-sm focus:outline-none focus:border-deep-teal dark:focus:border-antique-gold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-foreground/80 mb-1.5">النبذة التعريفية (اختياري)</label>
+                  <textarea
+                    rows={3}
+                    maxLength={500}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="شارك لمحة عن اهتماماتك الأدبية..."
+                    className="w-full px-4 py-2.5 rounded-xl bg-soft-cream/80 dark:bg-white/[0.04] border border-soft-sand dark:border-white/10 text-foreground text-sm focus:outline-none focus:border-deep-teal dark:focus:border-antique-gold"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-soft-sand dark:border-white/15 text-foreground/75 text-xs font-semibold hover:bg-soft-cream dark:hover:bg-white/5"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={profileLoading || uploadingAvatar}
+                    className="px-5 py-2 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy font-bold text-xs shadow-md hover:brightness-105 transition-all disabled:opacity-50"
+                  >
+                    {profileLoading ? 'جاري الحفظ...' : 'حفظ التغييرات'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
