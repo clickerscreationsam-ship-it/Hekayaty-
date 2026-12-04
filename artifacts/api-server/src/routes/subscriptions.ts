@@ -1392,6 +1392,8 @@ adminSubscriptionsRouter.post('/codes/generate', async (req: any, res) => {
     return res.status(201).json({
       success: true,
       batchId,
+      batchCode: `HKY-BATCH-${String(batchId).padStart(4, '0')}`,
+      batchName,
       count: numCodes,
       codes: generatedStrings,
     });
@@ -1400,22 +1402,33 @@ adminSubscriptionsRouter.post('/codes/generate', async (req: any, res) => {
   }
 });
 
-// GET /api/admin/subscriptions/codes — List codes from Supabase
+// GET /api/admin/subscriptions/codes — List codes from Supabase enriched with batch metadata
 adminSubscriptionsRouter.get('/codes', async (req, res) => {
   try {
     const { search, status } = req.query;
-    const { data, error } = await supabaseAdmin
-      .from('subscription_codes')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const [{ data, error }, { data: batchesData }] = await Promise.all([
+      supabaseAdmin.from('subscription_codes').select('*').order('created_at', { ascending: false }),
+      supabaseAdmin.from('subscription_code_batches').select('*').order('created_at', { ascending: false }),
+    ]);
+
+    const batchMap = new Map<string, any>();
+    (batchesData || []).forEach((b: any) => {
+      batchMap.set(String(b.id), b);
+    });
 
     let list: any[] = !error && data ? data : getInMemoryCodes();
 
     const profileMap = await fetchProfilesMap(list.map((c) => c.redeemed_by).filter(Boolean));
     list = list.map((c) => {
       const prof = c.redeemed_by ? profileMap.get(c.redeemed_by) : undefined;
+      const batch = c.batch_id ? batchMap.get(String(c.batch_id)) : undefined;
+      const batchIdStr = c.batch_id ? String(c.batch_id) : 'legacy';
       return {
         ...c,
+        batch_name: batch?.batch_name || 'أكواد عامة',
+        batch_code: c.batch_id ? `HKY-BATCH-${batchIdStr.padStart(4, '0')}` : 'HKY-BATCH-0000',
+        campaign_notes: batch?.campaign_notes || null,
+        batch_created_at: batch?.created_at || c.created_at,
         redeemed_by_label: prof?.email || prof?.display_name || c.redeemed_by || null,
       };
     });
@@ -1426,7 +1439,12 @@ adminSubscriptionsRouter.get('/codes', async (req, res) => {
 
     if (search) {
       const q = String(search).toUpperCase();
-      list = list.filter((c) => c.code.includes(q));
+      list = list.filter(
+        (c) =>
+          c.code.includes(q) ||
+          String(c.batch_code || '').toUpperCase().includes(q) ||
+          String(c.batch_name || '').toUpperCase().includes(q)
+      );
     }
 
     return res.json(list);

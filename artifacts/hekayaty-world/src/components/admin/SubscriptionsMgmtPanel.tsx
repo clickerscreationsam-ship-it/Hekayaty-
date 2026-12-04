@@ -25,6 +25,10 @@ import {
   FileText,
   Copy,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Lock,
+  Package,
 } from 'lucide-react';
 
 interface SubscriptionsMgmtPanelProps {
@@ -86,6 +90,7 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
   const [codeSearch, setCodeSearch] = useState('');
   const [codeStatusFilter, setCodeStatusFilter] = useState('all');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [expandedBatches, setExpandedBatches] = useState<Record<string, boolean>>({});
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -253,7 +258,13 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
         expiresAt: codeForm.expiresAt || undefined,
       });
       if (res.success) {
-        toast({ title: 'تم توليد الأكواد', description: `تم إنشاء ${res.count} كود اشتراك مشفر بنجاح.` });
+        toast({
+          title: 'تم توليد الأكواد',
+          description: `تم إنشاء ${res.count} كود في الحزمة ${res.batchCode || `#${res.batchId}`} بنجاح.`,
+        });
+        if (res.batchId) {
+          setExpandedBatches((prev) => ({ ...prev, [String(res.batchId)]: true }));
+        }
         setShowCodeModal(false);
         await loadAllData();
       }
@@ -766,154 +777,368 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
           )}
 
           {/* ═══════════════════════════════════════════════════════════════════ */}
-          {/* TAB 5: CODES MANAGEMENT */}
+          {/* TAB 5: CODES MANAGEMENT (GROUPED BY BATCH) */}
           {/* ═══════════════════════════════════════════════════════════════════ */}
-          {subTab === 'codes' && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setShowCodeModal(true)}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-[#D4AF37] text-black text-xs font-bold flex items-center gap-1.5 shadow-md hover:brightness-110 transition"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>توليد حزمة أكواد جديدة</span>
-                  </button>
+          {subTab === 'codes' && (() => {
+            // Group codes by batch_id (preserving newest batches first)
+            const q = codeSearch.trim().toUpperCase();
+            const filteredCodes = codes.filter((c) => {
+              if (codeStatusFilter === 'available' && (c.is_redeemed || !c.is_active)) return false;
+              if (codeStatusFilter === 'redeemed' && !c.is_redeemed) return false;
+              if (codeStatusFilter === 'disabled' && c.is_active) return false;
+              if (q) {
+                const matchCode = String(c.code || '').toUpperCase().includes(q);
+                const matchBatchCode = String(c.batch_code || '').toUpperCase().includes(q);
+                const matchBatchName = String(c.batch_name || '').toUpperCase().includes(q);
+                if (!matchCode && !matchBatchCode && !matchBatchName) return false;
+              }
+              return true;
+            });
 
-                  <button
-                    type="button"
-                    onClick={handleExportCodes}
-                    className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold transition flex items-center gap-1.5"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>تصدير كملف CSV</span>
-                  </button>
+            const batchMap = new Map<
+              string,
+              {
+                batchKey: string;
+                batchId: any;
+                batchCode: string;
+                batchName: string;
+                campaignNotes: string | null;
+                durationDays: number;
+                createdAt: string;
+                items: any[];
+              }
+            >();
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const available = codes
-                        .filter((c) => !c.is_redeemed && c.is_active)
-                        .filter((c) => !codeSearch || c.code.includes(codeSearch.toUpperCase()))
-                        .map((c) => c.code);
-                      if (available.length === 0) {
-                        toast({ title: 'لا توجد أكواد متاحة للنسخ', variant: 'destructive' });
-                        return;
-                      }
-                      handleCopyCode(available.join('\n'));
-                    }}
-                    className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 text-xs font-bold transition flex items-center gap-1.5"
-                  >
-                    <Copy className="w-4 h-4" />
-                    <span>نسخ المتاح ({codes.filter((c) => !c.is_redeemed && c.is_active).length})</span>
-                  </button>
+            filteredCodes.forEach((c) => {
+              const key = String(c.batch_id || 'legacy');
+              if (!batchMap.has(key)) {
+                batchMap.set(key, {
+                  batchKey: key,
+                  batchId: c.batch_id,
+                  batchCode: c.batch_code || (c.batch_id ? `HKY-BATCH-${String(c.batch_id).padStart(4, '0')}` : 'HKY-BATCH-0000'),
+                  batchName: c.batch_name || 'حزمة أكواد',
+                  campaignNotes: c.campaign_notes || null,
+                  durationDays: Number(c.duration_days || 30),
+                  createdAt: c.batch_created_at || c.created_at,
+                  items: [],
+                });
+              }
+              batchMap.get(key)!.items.push(c);
+            });
+
+            const batchGroups = Array.from(batchMap.values()).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+
+            const totalAvailableFiltered = filteredCodes.filter((c) => !c.is_redeemed && c.is_active);
+
+            return (
+              <div className="space-y-6">
+                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowCodeModal(true)}
+                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-[#D4AF37] text-black text-xs font-bold flex items-center gap-1.5 shadow-md hover:brightness-110 transition"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>توليد حزمة أكواد جديدة</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleExportCodes}
+                      className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold transition flex items-center gap-1.5"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>تصدير كملف CSV</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (totalAvailableFiltered.length === 0) {
+                          toast({ title: 'لا توجد أكواد متاحة للنسخ', variant: 'destructive' });
+                          return;
+                        }
+                        handleCopyCode(totalAvailableFiltered.map((c) => c.code).join('\n'));
+                      }}
+                      className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 text-xs font-bold transition flex items-center gap-1.5"
+                    >
+                      <Copy className="w-4 h-4" />
+                      <span>نسخ كل المتاح ({totalAvailableFiltered.length})</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 w-full lg:w-auto">
+                    <input
+                      type="text"
+                      placeholder="ابحث برمز الكود أو اسم/كود المجموعة..."
+                      value={codeSearch}
+                      onChange={(e) => setCodeSearch(e.target.value)}
+                      className="px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-xs text-white focus:outline-none w-full sm:w-64"
+                    />
+                    <select
+                      value={codeStatusFilter}
+                      onChange={(e) => setCodeStatusFilter(e.target.value)}
+                      className="px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-xs text-white focus:outline-none"
+                    >
+                      <option value="all">الكل</option>
+                      <option value="available">متاح</option>
+                      <option value="redeemed">مستخدم</option>
+                      <option value="disabled">معطل</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="ابحث برمز الكود..."
-                    value={codeSearch}
-                    onChange={(e) => setCodeSearch(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-xs text-white focus:outline-none"
-                  />
-                  <select
-                    value={codeStatusFilter}
-                    onChange={(e) => setCodeStatusFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-xs text-white focus:outline-none"
-                  >
-                    <option value="all">الكل</option>
-                    <option value="available">متاح</option>
-                    <option value="redeemed">مستخدم</option>
-                    <option value="disabled">معطل</option>
-                  </select>
-                </div>
-              </div>
+                {batchGroups.length === 0 ? (
+                  <div className="p-12 rounded-2xl border border-zinc-800 bg-zinc-950/70 text-center text-zinc-400 text-xs">
+                    لا توجد أكواد مطابقة للبحث أو التصفية الحالية.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {batchGroups.map((group, groupIdx) => {
+                      const availableItems = group.items.filter((c) => !c.is_redeemed && c.is_active);
+                      const redeemedItems = group.items.filter((c) => c.is_redeemed);
+                      const disabledItems = group.items.filter((c) => !c.is_active && !c.is_redeemed);
 
-              <div className="rounded-2xl border border-zinc-800 overflow-hidden bg-zinc-950/70">
-                <table className="w-full text-right text-xs">
-                  <thead className="bg-zinc-900/90 text-zinc-400 border-b border-zinc-800">
-                    <tr>
-                      <th className="p-4">كود الاشتراك</th>
-                      <th className="p-4">المدة</th>
-                      <th className="p-4">تاريخ الإنشاء</th>
-                      <th className="p-4">الحالة</th>
-                      <th className="p-4">المستخدم المستفيد</th>
-                      <th className="p-4">التحكم</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-800">
-                    {codes
-                      .filter((c) => {
-                        if (codeStatusFilter === 'available' && (c.is_redeemed || !c.is_active)) return false;
-                        if (codeStatusFilter === 'redeemed' && !c.is_redeemed) return false;
-                        if (codeStatusFilter === 'disabled' && c.is_active) return false;
-                        if (codeSearch && !c.code.includes(codeSearch.toUpperCase())) return false;
-                        return true;
-                      })
-                      .map((c) => (
-                        <tr key={c.id} className="hover:bg-zinc-900/40 transition">
-                          <td className="p-4 font-mono font-bold text-amber-300 tracking-wider">
-                            <div className="inline-flex items-center gap-2">
+                      // Default: expand newest batch (index 0) or when actively searching
+                      const isExpanded =
+                        q.length > 0
+                          ? true
+                          : expandedBatches[group.batchKey] !== undefined
+                          ? expandedBatches[group.batchKey]
+                          : groupIdx === 0;
+
+                      return (
+                        <div
+                          key={group.batchKey}
+                          className="rounded-2xl border border-zinc-800 overflow-hidden bg-zinc-950/80 shadow-lg"
+                        >
+                          {/* Batch Group Header */}
+                          <div className="p-4 sm:p-5 bg-zinc-900/80 border-b border-zinc-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <span className="w-8 h-8 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#D4AF37] flex items-center justify-center shrink-0">
+                                  <Package className="w-4 h-4" />
+                                </span>
+                                <h4 className="text-sm sm:text-base font-black text-white">{group.batchName}</h4>
+
+                                {/* Unique Group Code with Copy */}
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/50 border border-zinc-700 font-mono text-[11px] font-bold text-amber-300">
+                                  <span>{group.batchCode}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyCode(group.batchCode)}
+                                    className="text-zinc-400 hover:text-white transition"
+                                    title="نسخ كود المجموعة"
+                                  >
+                                    {copiedCode === group.batchCode ? (
+                                      <Check className="w-3 h-3 text-emerald-400" />
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                  </button>
+                                </span>
+
+                                <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 text-[10px] font-bold">
+                                  {group.durationDays} يوماً
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+                                <span>تاريخ الإنشاء: {new Date(group.createdAt).toLocaleDateString('ar-EG')}</span>
+                                {group.campaignNotes && (
+                                  <>
+                                    <span>•</span>
+                                    <span className="text-zinc-300">{group.campaignNotes}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Counters + Group Actions */}
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-[11px] font-bold">
+                                متاح: {availableItems.length}
+                              </span>
+                              <span className="px-2.5 py-1 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-300 text-[11px] font-bold">
+                                مستخدم: {redeemedItems.length}
+                              </span>
+                              {disabledItems.length > 0 && (
+                                <span className="px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-400 text-[11px] font-bold">
+                                  معطل: {disabledItems.length}
+                                </span>
+                              )}
+
                               <button
                                 type="button"
-                                onClick={() => handleCopyCode(c.code)}
-                                className="hover:text-amber-200 transition text-right"
-                                title="انقر لنسخ الكود"
+                                disabled={availableItems.length === 0}
+                                onClick={() => handleCopyCode(availableItems.map((c) => c.code).join('\n'))}
+                                className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 disabled:cursor-not-allowed border border-amber-500/30 text-amber-300 text-[11px] font-bold flex items-center gap-1.5 transition"
                               >
-                                {c.code}
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>نسخ المتاح بالحزمة ({availableItems.length})</span>
                               </button>
+
                               <button
                                 type="button"
-                                onClick={() => handleCopyCode(c.code)}
-                                className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition"
-                                title="نسخ الكود"
-                                aria-label={`نسخ ${c.code}`}
+                                onClick={() =>
+                                  setExpandedBatches((prev) => ({ ...prev, [group.batchKey]: !isExpanded }))
+                                }
+                                className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-bold flex items-center gap-1 transition"
                               >
-                                {copiedCode === c.code ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                {isExpanded ? (
+                                  <>
+                                    <span>إخفاء</span>
+                                    <ChevronUp className="w-3.5 h-3.5" />
+                                  </>
                                 ) : (
-                                  <Copy className="w-3.5 h-3.5" />
+                                  <>
+                                    <span>عرض الأكواد ({group.items.length})</span>
+                                    <ChevronDown className="w-3.5 h-3.5" />
+                                  </>
                                 )}
                               </button>
                             </div>
-                          </td>
-                          <td className="p-4 font-semibold text-zinc-200">{c.duration_days} يوماً</td>
-                          <td className="p-4 font-mono text-zinc-500">{new Date(c.created_at).toLocaleDateString('ar-EG')}</td>
-                          <td className="p-4">
-                            {c.is_redeemed ? (
-                              <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px]">مستخدم</span>
-                            ) : c.is_active ? (
-                              <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-[10px]">
-                                متاح للتفعيل
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 text-[10px]">معطل</span>
-                            )}
-                          </td>
-                          <td className="p-4 font-mono text-zinc-400">{c.redeemed_by_label || c.redeemed_by || '—'}</td>
-                          <td className="p-4">
-                            {!c.is_redeemed && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await api.adminToggleSubscriptionCode(c.id);
-                                  await loadAllData();
-                                }}
-                                className="text-[11px] font-bold text-zinc-400 hover:text-white underline"
-                              >
-                                {c.is_active ? 'تعطيل' : 'تفعيل'}
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
+                          </div>
+
+                          {/* Codes Table inside Group */}
+                          {isExpanded && (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-right text-xs">
+                                <thead className="bg-zinc-900/50 text-zinc-400 border-b border-zinc-800">
+                                  <tr>
+                                    <th className="p-3.5">كود الاشتراك</th>
+                                    <th className="p-3.5">المدة</th>
+                                    <th className="p-3.5">الحالة</th>
+                                    <th className="p-3.5">المستخدم المستفيد وتاريخ التفعيل</th>
+                                    <th className="p-3.5">النسخ والتحكم</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-zinc-800/70">
+                                  {group.items.map((c) => {
+                                    const isUsed = Boolean(c.is_redeemed);
+                                    const isAvailable = !isUsed && Boolean(c.is_active);
+
+                                    return (
+                                      <tr
+                                        key={c.id}
+                                        className={`transition ${
+                                          isUsed ? 'bg-zinc-900/20 opacity-75' : 'hover:bg-zinc-900/40'
+                                        }`}
+                                      >
+                                        <td className="p-3.5 font-mono font-bold tracking-wider">
+                                          {isAvailable ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleCopyCode(c.code)}
+                                              className="text-amber-300 hover:text-amber-200 transition text-right"
+                                              title="انقر لنسخ الكود"
+                                            >
+                                              {c.code}
+                                            </button>
+                                          ) : (
+                                            <span
+                                              className={
+                                                isUsed ? 'line-through text-zinc-500 select-none' : 'text-zinc-500 select-none'
+                                              }
+                                            >
+                                              {c.code}
+                                            </span>
+                                          )}
+                                        </td>
+
+                                        <td className="p-3.5 font-semibold text-zinc-300">{c.duration_days} يوماً</td>
+
+                                        <td className="p-3.5">
+                                          {isUsed ? (
+                                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-300 text-[10px] font-bold">
+                                              <Lock className="w-3 h-3 text-zinc-400" />
+                                              <span>مستخدم (تم تفعيله)</span>
+                                            </span>
+                                          ) : c.is_active ? (
+                                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold">
+                                              متاح للتفعيل
+                                            </span>
+                                          ) : (
+                                            <span className="px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/25 text-[10px] font-bold">
+                                              معطل
+                                            </span>
+                                          )}
+                                        </td>
+
+                                        <td className="p-3.5 font-mono text-[11px] text-zinc-400">
+                                          {isUsed ? (
+                                            <div>
+                                              <span className="text-zinc-200 block">{c.redeemed_by_label || c.redeemed_by || 'مستخدم'}</span>
+                                              {c.redeemed_at && (
+                                                <span className="text-[10px] text-zinc-500">
+                                                  {new Date(c.redeemed_at).toLocaleString('ar-EG')}
+                                                </span>
+                                              )}
+                                            </div>
+                                          ) : (
+                                            '—'
+                                          )}
+                                        </td>
+
+                                        <td className="p-3.5">
+                                          <div className="flex items-center gap-2">
+                                            {isAvailable ? (
+                                              <button
+                                                type="button"
+                                                onClick={() => handleCopyCode(c.code)}
+                                                className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-amber-300 hover:text-white text-[11px] font-bold transition inline-flex items-center gap-1"
+                                                title="نسخ الكود"
+                                              >
+                                                {copiedCode === c.code ? (
+                                                  <>
+                                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                                    <span>تم النسخ</span>
+                                                  </>
+                                                ) : (
+                                                  <>
+                                                    <Copy className="w-3.5 h-3.5" />
+                                                    <span>نسخ</span>
+                                                  </>
+                                                )}
+                                              </button>
+                                            ) : isUsed ? (
+                                              <span className="text-[10px] text-zinc-500 font-semibold">
+                                                غير متاح للنسخ
+                                              </span>
+                                            ) : null}
+
+                                            {!isUsed && (
+                                              <button
+                                                type="button"
+                                                onClick={async () => {
+                                                  await api.adminToggleSubscriptionCode(c.id);
+                                                  await loadAllData();
+                                                }}
+                                                className="text-[11px] font-bold text-zinc-400 hover:text-white underline"
+                                              >
+                                                {c.is_active ? 'تعطيل' : 'تفعيل'}
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ═══════════════════════════════════════════════════════════════════ */}
           {/* TAB 6: INSTAPAY SETTINGS */}
