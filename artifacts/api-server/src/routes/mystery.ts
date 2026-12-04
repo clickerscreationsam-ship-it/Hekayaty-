@@ -1,6 +1,7 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { supabaseAdmin } from '../lib/supabase';
+import { checkUserSubscriptionStatus, isSubscriptionGateActive } from '../services/subscriptionService';
 
 export const mysteryRouter: IRouter = Router();
 export const adminMysteryRouter: IRouter = Router();
@@ -154,10 +155,28 @@ async function getAllEpisodesHydrated() {
 mysteryRouter.get('/overview', async (req, res) => {
   try {
     const all = await getAllEpisodesHydrated();
+    const [gateActive, subStatus] = await Promise.all([
+      isSubscriptionGateActive(),
+      checkUserSubscriptionStatus((req as any).user?.id, (req as any).user?.role),
+    ]);
+    const hasGlobalAccess = !gateActive || subStatus.isSubscriber;
+
+    const sanitizeSummary = (ep: any) => {
+      if (!ep) return null;
+      const unlocked = hasGlobalAccess || ep.access_level === 'free_preview';
+      return unlocked
+        ? { ...ep, is_locked: false, requires_subscription: false }
+        : {
+            ...ep,
+            content_ar: ep.content_ar ? String(ep.content_ar).split(/\s+/).filter(Boolean).slice(0, 45).join(' ') + '...' : '',
+            is_locked: true,
+            requires_subscription: true,
+          };
+    };
 
     // Published episodes
     const published = all.filter((ep) => ep.status === 'published');
-    const latest = published[0] || null;
+    const latest = sanitizeSummary(published[0] || null);
 
     // Next scheduled episode
     const now = new Date();
@@ -176,7 +195,7 @@ mysteryRouter.get('/overview', async (req, res) => {
         publication_date: nextEpisode.publication_date,
       } : null,
       totalPublishedEpisodes: published.length,
-      recentEpisodes: published.slice(1, 7), // next 6 previous episodes
+      recentEpisodes: published.slice(1, 7).map(sanitizeSummary), // next 6 previous episodes
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -187,7 +206,24 @@ mysteryRouter.get('/overview', async (req, res) => {
 mysteryRouter.get('/episodes', async (req, res) => {
   try {
     const all = await getAllEpisodesHydrated();
-    const published = all.filter((ep) => ep.status === 'published');
+    const [gateActive, subStatus] = await Promise.all([
+      isSubscriptionGateActive(),
+      checkUserSubscriptionStatus((req as any).user?.id, (req as any).user?.role),
+    ]);
+    const hasGlobalAccess = !gateActive || subStatus.isSubscriber;
+    const published = all
+      .filter((ep) => ep.status === 'published')
+      .map((ep) => {
+        const unlocked = hasGlobalAccess || ep.access_level === 'free_preview';
+        return unlocked
+          ? { ...ep, is_locked: false, requires_subscription: false }
+          : {
+              ...ep,
+              content_ar: ep.content_ar ? String(ep.content_ar).split(/\s+/).filter(Boolean).slice(0, 45).join(' ') + '...' : '',
+              is_locked: true,
+              requires_subscription: true,
+            };
+      });
     return res.json(published);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -216,6 +252,24 @@ mysteryRouter.get('/episodes/:idOrSlug', async (req, res) => {
     // Increment views counter asynchronously in background
     logMysteryAction(null, 'view_episode', episode.id, { viewedAt: new Date().toISOString() });
 
+    // Subscription check
+    const [gateActive, subStatus] = await Promise.all([
+      isSubscriptionGateActive(),
+      checkUserSubscriptionStatus((req as any).user?.id, (req as any).user?.role),
+    ]);
+    const hasAccess = !gateActive || episode.access_level === 'free_preview' || subStatus.isSubscriber;
+
+    const sanitizedEpisode = hasAccess
+      ? { ...episode, is_locked: false, requires_subscription: false }
+      : {
+          ...episode,
+          content_ar: episode.content_ar
+            ? String(episode.content_ar).split(/\s+/).filter(Boolean).slice(0, 55).join(' ') + '...'
+            : '',
+          is_locked: true,
+          requires_subscription: true,
+        };
+
     // Find previous and next published episodes for reader navigation
     const published = all.filter((ep) => ep.status === 'published').sort((a, b) => (a.episode_number || 0) - (b.episode_number || 0));
     const currentIndex = published.findIndex((ep) => ep.id === episode.id);
@@ -235,7 +289,7 @@ mysteryRouter.get('/episodes/:idOrSlug', async (req, res) => {
     } : null;
 
     return res.json({
-      ...episode,
+      ...sanitizedEpisode,
       prevEpisode,
       nextEpisode,
     });

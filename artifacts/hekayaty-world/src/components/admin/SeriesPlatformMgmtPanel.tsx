@@ -106,7 +106,7 @@ export function SeriesPlatformMgmtPanel({ toast }: Props) {
     status: 'published',
     publication_date: new Date().toISOString().slice(0, 16),
     scheduled_at: '',
-    access_level: 'free',
+    access_level: 'premium' as 'premium' | 'free_preview' | 'registered' | 'free',
     author_notes: '',
   });
 
@@ -280,7 +280,7 @@ export function SeriesPlatformMgmtPanel({ toast }: Props) {
       status: 'published',
       publication_date: new Date().toISOString().slice(0, 16),
       scheduled_at: '',
-      access_level: 'free',
+      access_level: 'premium',
       author_notes: '',
     });
     setShowEpisodeModal(true);
@@ -1323,9 +1323,9 @@ export function SeriesPlatformMgmtPanel({ toast }: Props) {
                     value={episodeForm.access_level}
                     onChange={(e) => setEpisodeForm((f) => ({ ...f, access_level: e.target.value as any }))}
                   >
-                    <option value="free">مجاني للجميع (Free)</option>
-                    <option value="registered">للأعضاء المسجلين</option>
-                    <option value="premium">اشتراك مميز (Premium)</option>
+                    <option value="premium">اشتراك حكاياتي بلس (مغلق لغير المشتركين)</option>
+                    <option value="free_preview">معاينة مجانية للجميع (Free Preview)</option>
+                    <option value="registered">للأعضاء المشتركين (Registered)</option>
                   </select>
                 </div>
               </div>

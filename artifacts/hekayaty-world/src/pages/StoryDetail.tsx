@@ -19,6 +19,7 @@ import { LikeButton } from '@/components/engagement/LikeButton';
 import { FollowButton } from '@/components/engagement/FollowButton';
 import { EngagementStats } from '@/components/engagement/EngagementStats';
 import { ContentViewTracker } from '@/components/engagement/ContentViewTracker';
+import { SubscriptionPaywall } from '@/components/subscription/SubscriptionPaywall';
 
 export default function StoryDetail() {
   const [, params] = useRoute('/stories/:id');
@@ -231,13 +232,16 @@ export default function StoryDetail() {
 
         {/* Story Text Body */}
         <div className={`text-[#2A1F17] dark:text-[#F3EBDD] font-arabic whitespace-pre-line tracking-normal ${fontClasses[fontSize]}`}>
-          {story.content || (
-            <>
-              {story.synopsisAr}
-              {`\n\nكانت السحب البلورية تتراقص في سماء الأفق البعيد، حاملة معها أصداء عهود غابرة. وقف البطل على حافة التل الصخري، يراقب تدفق تيارات الطاقة التي نسجها الأجداد الأوائل. لم يكن الأمر مجرد استعادة قوة مفقودة، بل كان استرداداً لكرامة أمة بأسرها.\n\n"إذا سقطت الشعلة هذه المرة،" همس في نفسه بصوت مبحوح، "فلن يكون هناك فجر جديد ليوقظ الصحراء النائمة."\n\nتحركت الرياح محملة بذرات الذهب المشع، فاستجاب لها الدرع بنبضة دافئة سرت في عروقه، مؤكدة أن الأمل لا يزال حياً بين الكثبان.`}
-            </>
-          )}
+          {story.content || story.synopsisAr}
         </div>
+
+        {((story as any).isLocked || (story as any).requiresSubscription) && (
+          <SubscriptionPaywall
+            title="أكمل قراءة القصة مع باقات حكاياتي بلس"
+            description="لقد قرأت المقتطف التمهيدي المجاني. اشترك الآن للوصول الكامل لجميع الفصول والقصص الحصرية في عالم حكاياتي."
+            returnUrl={`/stories/${story.id}`}
+          />
+        )}
 
         {/* Post-reading context footer */}
         <footer className="pt-8 border-t border-[#D8C5A8]/50 dark:border-white/10 space-y-6">

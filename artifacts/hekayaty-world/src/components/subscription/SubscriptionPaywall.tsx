@@ -41,7 +41,7 @@ export const SubscriptionPaywall: React.FC<SubscriptionPaywallProps> = ({
             href={`/subscribe${returnUrl ? `?redirect=${encodeURIComponent(returnUrl)}` : ''}`}
             className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-[#D4AF37] text-black font-black text-sm hover:brightness-110 transition flex items-center justify-center gap-2 shadow-[0_0_25px_rgba(212,175,55,0.4)]"
           >
-            <span>اشترك الآن (99 ج.م / شهر)</span>
+            <span>اشترك الآن في حكاياتي بلس</span>
             <ArrowLeft className="w-4 h-4" />
           </Link>
 

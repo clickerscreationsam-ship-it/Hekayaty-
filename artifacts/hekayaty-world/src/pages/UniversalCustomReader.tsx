@@ -76,6 +76,7 @@ export default function UniversalCustomReader() {
 
   // Comic State
   const [comicPages, setComicPages] = useState<any[]>([]);
+  const [comicLocked, setComicLocked] = useState(false);
   const [currentComicPageIndex, setCurrentComicPageIndex] = useState(0);
   const [readingDirection, setReadingDirection] = useState<'rtl' | 'ltr'>('rtl');
   const [comicSpread, setComicSpread] = useState<'single' | 'double'>('single');
@@ -131,9 +132,11 @@ export default function UniversalCustomReader() {
       setLoading(true);
       setMode('comic');
       api
-        .getAdminComicPages(comicIdParam)
-        .then((pages) => {
-          setComicPages(pages || []);
+        .getComicPages(comicIdParam)
+        .then((res) => {
+          setComicPages(res?.pages || []);
+          setComicLocked(Boolean(res?.isLocked || res?.requiresSubscription));
+          if (res?.titleAr) setContentTitle(res.titleAr);
           setCurrentComicPageIndex(0);
         })
         .catch(() => {
@@ -550,46 +553,50 @@ export default function UniversalCustomReader() {
               ) : (
                 <div className="space-y-4">
                   {/* Current Comic Page Display */}
-                  <div className="relative rounded-3xl overflow-hidden border border-black/15 dark:border-white/15 bg-black/40 shadow-2xl flex items-center justify-center min-h-[500px]">
-                    <img
-                      src={comicPages[currentComicPageIndex]?.image_url}
-                      alt={`صفحة ${comicPages[currentComicPageIndex]?.page_number}`}
-                      className="max-h-[85vh] w-auto object-contain mx-auto"
-                    />
+                  {comicPages[currentComicPageIndex]?.isLocked || (comicLocked && currentComicPageIndex > 0) ? (
+                    <SubscriptionPaywall returnUrl={window.location.pathname + window.location.search} />
+                  ) : (
+                    <div className="relative rounded-3xl overflow-hidden border border-black/15 dark:border-white/15 bg-black/40 shadow-2xl flex items-center justify-center min-h-[500px]">
+                      <img
+                        src={comicPages[currentComicPageIndex]?.imageUrl || comicPages[currentComicPageIndex]?.image_url}
+                        alt={`صفحة ${comicPages[currentComicPageIndex]?.pageNumber || comicPages[currentComicPageIndex]?.page_number || currentComicPageIndex + 1}`}
+                        className="max-h-[85vh] w-auto object-contain mx-auto"
+                      />
 
-                    {/* Navigation Overlays */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (readingDirection === 'rtl') {
-                          if (currentComicPageIndex < comicPages.length - 1)
-                            setCurrentComicPageIndex(currentComicPageIndex + 1);
-                        } else {
-                          if (currentComicPageIndex > 0) setCurrentComicPageIndex(currentComicPageIndex - 1);
-                        }
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-black/60 hover:bg-black/90 text-white backdrop-blur shadow"
-                      title="الصفحة التالية"
-                    >
-                      <ChevronRight className="w-6 h-6" />
-                    </button>
+                      {/* Navigation Overlays */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (readingDirection === 'rtl') {
+                            if (currentComicPageIndex < comicPages.length - 1)
+                              setCurrentComicPageIndex(currentComicPageIndex + 1);
+                          } else {
+                            if (currentComicPageIndex > 0) setCurrentComicPageIndex(currentComicPageIndex - 1);
+                          }
+                        }}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-black/60 hover:bg-black/90 text-white backdrop-blur shadow"
+                        title="الصفحة التالية"
+                      >
+                        <ChevronRight className="w-6 h-6" />
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (readingDirection === 'rtl') {
-                          if (currentComicPageIndex > 0) setCurrentComicPageIndex(currentComicPageIndex - 1);
-                        } else {
-                          if (currentComicPageIndex < comicPages.length - 1)
-                            setCurrentComicPageIndex(currentComicPageIndex + 1);
-                        }
-                      }}
-                      className="absolute left-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-black/60 hover:bg-black/90 text-white backdrop-blur shadow"
-                      title="الصفحة السابقة"
-                    >
-                      <ChevronLeft className="w-6 h-6" />
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (readingDirection === 'rtl') {
+                            if (currentComicPageIndex > 0) setCurrentComicPageIndex(currentComicPageIndex - 1);
+                          } else {
+                            if (currentComicPageIndex < comicPages.length - 1)
+                              setCurrentComicPageIndex(currentComicPageIndex + 1);
+                          }
+                        }}
+                        className="absolute left-2 top-1/2 -translate-y-1/2 p-3 rounded-full bg-black/60 hover:bg-black/90 text-white backdrop-blur shadow"
+                        title="الصفحة السابقة"
+                      >
+                        <ChevronLeft className="w-6 h-6" />
+                      </button>
+                    </div>
+                  )}
 
                   {/* Comic Pagination Footer */}
                   <div className="flex items-center justify-between text-xs font-bold text-foreground/70 px-2">
@@ -792,6 +799,9 @@ export default function UniversalCustomReader() {
                   >
                     {textContent}
                   </article>
+                  {(mysteryData?.is_locked || mysteryData?.requires_subscription) && (
+                    <SubscriptionPaywall returnUrl={window.location.pathname + window.location.search} />
+                  )}
                 </div>
               )}
             </div>

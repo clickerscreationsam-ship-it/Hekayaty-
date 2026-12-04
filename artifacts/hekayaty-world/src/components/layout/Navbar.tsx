@@ -28,6 +28,7 @@ import {
   PenTool,
   Shield,
   Bookmark,
+  Crown,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -69,6 +70,7 @@ export function Navbar() {
     { name: 'القصص', path: '/stories' },
     { name: 'الشخصيات', path: '/characters' },
     { name: 'العوالم', path: '/worlds' },
+    { name: 'الاشتراكات', path: '/subscribe', badge: 'بلس' },
     { name: 'حكاياتي المختارة', path: '/selected', badge: 'مختارة' },
   ];
 
@@ -139,7 +141,7 @@ export function Navbar() {
                   <Link
                     key={link.path}
                     href={link.path}
-                    className={`relative px-3.5 py-2 text-sm font-arabic font-semibold rounded-xl transition-all duration-200 flex items-center gap-1.5 ${
+                    className={`relative px-2.5 xl:px-3 py-2 text-sm font-arabic font-semibold rounded-xl transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap ${
                       isActive
                         ? 'text-[#087C7B] dark:text-[#E1C58B] bg-[#087C7B]/10 dark:bg-white/[0.04] font-bold'
                         : 'text-[#2C241E] dark:text-zinc-200 hover:text-[#087C7B] dark:hover:text-white hover:bg-[#2C241E]/5 dark:hover:bg-white/[0.03]'
@@ -343,6 +345,15 @@ export function Navbar() {
                           >
                             <User className="w-3.5 h-3.5 text-deep-teal dark:text-antique-gold" />
                             <span>ملفي الشخصي والإعدادات</span>
+                          </Link>
+
+                          <Link
+                            href="/subscribe"
+                            onClick={() => setUserDropdownOpen(false)}
+                            className="p-2 rounded-xl hover:bg-[#EFE5D4] dark:hover:bg-white/5 text-xs font-bold text-foreground flex items-center gap-2"
+                          >
+                            <Crown className="w-3.5 h-3.5 text-[#C5A15B]" />
+                            <span>باقات اشتراك حكاياتي بلس</span>
                           </Link>
 
                           <Link

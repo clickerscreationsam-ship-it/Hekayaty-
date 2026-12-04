@@ -5,6 +5,7 @@ import { SEOHead } from '@/components/common/SEOHead';
 import { CinematicEventBanner } from '@/components/common/CinematicEventBanner';
 import { DailyMysterySection } from '@/components/common/DailyMysterySection';
 import { HekayatySeriesSection } from '@/components/common/HekayatySeriesSection';
+import { HomeSubscriptionSection } from '@/components/common/HomeSubscriptionSection';
 import { api } from '@/lib/api';
 import {
   useComics,
@@ -163,6 +164,9 @@ export default function Home() {
 
       {/* 1.8 DYNAMIC DAILY MYSTERY EXPERIENCE */}
       <DailyMysterySection />
+
+      {/* 1.9 SUBSCRIPTION PACKAGES SHOWCASE */}
+      <HomeSubscriptionSection />
 
       {/* 2. CONTINUE READING BANNER (If user has progress) */}
       {lastReadComic && lastReadProgress && (

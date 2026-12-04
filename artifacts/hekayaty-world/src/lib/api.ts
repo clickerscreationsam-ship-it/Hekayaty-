@@ -80,10 +80,17 @@ export const api = {
     return safeFetch<Comic>(`${BASE_URL}/comics/${id}`, {}, undefined);
   },
   async getComicPages(id: string) {
-    return safeFetch<{ comicId: string; titleAr: string; totalPages: number; pages: any[] }>(
+    return safeFetch<{
+      comicId: string;
+      titleAr: string;
+      totalPages: number;
+      isLocked?: boolean;
+      requiresSubscription?: boolean;
+      pages: any[];
+    }>(
       `${BASE_URL}/comics/${id}/pages`,
       {},
-      { comicId: id, titleAr: '', totalPages: 0, pages: [] }
+      { comicId: id, titleAr: '', totalPages: 0, isLocked: true, requiresSubscription: true, pages: [] }
     );
   },
 

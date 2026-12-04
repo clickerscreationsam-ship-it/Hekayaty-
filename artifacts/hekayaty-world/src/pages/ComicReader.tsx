@@ -38,7 +38,26 @@ export default function ComicReader() {
 
   const comicId = params?.id || '';
   const { data: comic } = useComic(comicId);
-  const pages = comic ? getPages(comic) : [];
+
+  // Authoritative pages & entitlement from protected endpoint
+  const [pagesPayload, setPagesPayload] = useState<{
+    pages: any[];
+    isLocked?: boolean;
+    requiresSubscription?: boolean;
+  } | null>(null);
+  const [subStatus, setSubStatus] = useState<any>(null);
+
+  useEffect(() => {
+    if (!comicId) return;
+    api.getComicPages(comicId).then(setPagesPayload).catch(() => {});
+    api.getMySubscription().then(setSubStatus).catch(() => {});
+  }, [comicId]);
+
+  const fallbackPages = comic ? getPages(comic) : [];
+  const pages: string[] =
+    pagesPayload?.pages && pagesPayload.pages.length > 0
+      ? pagesPayload.pages.map((p: any) => p.imageUrl || p.image_url).filter(Boolean)
+      : fallbackPages;
   const hasPages = pages.length > 0;
 
   // ── Reader state ──────────────────────────────────────────────────────────
@@ -51,20 +70,11 @@ export default function ComicReader() {
   const saveTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Subscription Entitlement State
-  const [subStatus, setSubStatus] = useState<any>(null);
-  useEffect(() => {
-    api.getMySubscription().then(setSubStatus).catch(() => {});
-  }, []);
-
   const comicAny = comic as any;
-  const isLocked = Boolean(
-    comicAny &&
-    !comicAny.isFree &&
-    (comicAny.accessLevel === 'subscribers_only' || comicAny.accessLevel === 'paid') &&
-    !subStatus?.hasActiveSubscription &&
-    !subStatus?.isAdminBypass
-  );
+  const hasSubOrAdmin = Boolean(subStatus?.isSubscriber || subStatus?.isAdmin);
+  const isLocked = pagesPayload
+    ? Boolean(pagesPayload.isLocked || pagesPayload.requiresSubscription)
+    : Boolean(comicAny && !comicAny.isFree && !hasSubOrAdmin);
 
   // Load saved progress on mount
   useEffect(() => {

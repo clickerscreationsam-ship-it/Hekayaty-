@@ -1,7 +1,7 @@
 import { Router, type IRouter } from 'express';
 import { supabaseAdmin } from '../lib/supabase';
 import { getPublicationStatus, isDraft, syncPublicationStatuses } from '../lib/publicationStatus';
-import { checkUserSubscriptionStatus } from '../services/subscriptionService';
+import { checkUserSubscriptionStatus, isSubscriptionGateActive } from '../services/subscriptionService';
 
 const router: IRouter = Router();
 
@@ -109,7 +109,8 @@ function mapComic(c: any) {
     createdBy: c.created_by,
     isFeatured: !!c.is_featured,
     isNew: !!c.is_new,
-    isFree: c.is_free !== false,
+    accessLevel: c.access_level || 'subscribers_only',
+    isFree: c.access_level === 'free_preview',
     status: getPublicationStatus(c.id),
   };
 }
@@ -318,17 +319,8 @@ router.get('/series/:id', async (req, res) => {
 });
 
 async function checkIsAdmin(req: any): Promise<boolean> {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
-  try {
-    const token = authHeader.split(' ')[1];
-    const { data: { user } } = await supabaseAdmin.auth.getUser(token);
-    if (!user) return false;
-    const { data: profile } = await supabaseAdmin.from('profiles').select('role').eq('id', user.id).maybeSingle();
-    return profile?.role === 'admin' || profile?.role === 'editor';
-  } catch {
-    return false;
-  }
+  if (req.user?.role === 'admin' || req.user?.role === 'editor') return true;
+  return false;
 }
 
 router.get('/comics', async (req, res) => {
@@ -394,7 +386,7 @@ router.get('/comics', async (req, res) => {
         classification: cls,
         createdBy: parent.author_name || 'فريق حكاياتي',
         isFeatured: !!parent.is_featured,
-        isFree: !ep.access_level || ep.access_level === 'free',
+        isFree: ep.access_level === 'free_preview',
         status: 'published',
         targetUrl: `/series/${parent.slug || parent.id}/read/${ep.id}`,
         source: 'series_platform_episode',
@@ -425,7 +417,7 @@ router.get('/comics', async (req, res) => {
           classification: cls,
           createdBy: s.author_name || 'فريق حكاياتي',
           isFeatured: !!s.is_featured,
-          isFree: true,
+          isFree: false,
           status: 'published',
           targetUrl: `/series/${s.slug || s.id}`,
           source: 'series_platform',
@@ -485,7 +477,10 @@ router.get('/comics/:id/pages', async (req, res) => {
     }
 
     // Subscription Entitlement Check
-    const isSubscribedOrAdmin = comic.isFree || (await checkUserSubscriptionStatus((req as any).user?.id, (req as any).user?.role)).isSubscriber;
+    const gateActive = await isSubscriptionGateActive();
+    const subStatus = await checkUserSubscriptionStatus((req as any).user?.id, (req as any).user?.role);
+    const isFreePreviewOnly = (data as any).access_level === 'free_preview';
+    const isSubscribedOrAdmin = !gateActive || isFreePreviewOnly || subStatus.isSubscriber;
 
     // Query real pages from comic_pages table
     const { data: dbPages } = await supabaseAdmin
@@ -578,7 +573,50 @@ router.get('/stories/:id', async (req, res) => {
       return res.status(404).json({ error: 'القصة/الرواية غير منشورة حالياً أو قيد الإعداد' });
     }
 
-    return res.json(mapStory(data));
+    const mapped = mapStory(data);
+    const gateActive = await isSubscriptionGateActive();
+    const subStatus = await checkUserSubscriptionStatus((req as any).user?.id, (req as any).user?.role);
+    const isExplicitFreePreview = data.access_level === 'free_preview';
+    const hasAccess = !gateActive || isExplicitFreePreview || subStatus.isSubscriber;
+
+    if (!hasAccess && mapped) {
+      const rawContent = String(mapped.content || '');
+      let previewContent = '';
+      if (rawContent.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(rawContent);
+          if (Array.isArray(parsed.chapters)) {
+            parsed.chapters = parsed.chapters.map((ch: any) => {
+              if (ch.access_level === 'free_preview') return ch;
+              const chWords = String(ch.content || '').split(/\s+/).filter(Boolean);
+              return {
+                ...ch,
+                isLocked: true,
+                content: chWords.slice(0, 60).join(' ') + '...',
+              };
+            });
+            previewContent = JSON.stringify(parsed);
+          }
+        } catch {
+          previewContent = rawContent.split(/\s+/).filter(Boolean).slice(0, 60).join(' ') + '...';
+        }
+      } else {
+        previewContent = rawContent.split(/\s+/).filter(Boolean).slice(0, 75).join(' ') + '...';
+      }
+
+      return res.json({
+        ...mapped,
+        content: previewContent,
+        isLocked: true,
+        requiresSubscription: true,
+      });
+    }
+
+    return res.json({
+      ...mapped,
+      isLocked: false,
+      requiresSubscription: false,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -626,36 +664,19 @@ router.get('/stories/:id/chapters', async (req, res) => {
       ];
     }
 
-    // Check reader entitlements if user token is provided
-    let isSubscriber = false;
-    let isAdmin = false;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const { data: { user } } = await supabaseAdmin.auth.getUser(token);
-        if (user) {
-          const { data: profile } = await supabaseAdmin.from('profiles').select('role').eq('id', user.id).maybeSingle();
-          if (profile?.role === 'admin') isAdmin = true;
-
-          const { data: sub } = await supabaseAdmin
-            .from('subscriptions')
-            .select('id, status')
-            .eq('user_id', user.id)
-            .eq('status', 'active')
-            .maybeSingle();
-          if (sub) isSubscriber = true;
-        }
-      } catch {}
-    }
+    // Check reader entitlements via authoritative subscription gate & auth middleware
+    const gateActive = await isSubscriptionGateActive();
+    const subStatus = await checkUserSubscriptionStatus((req as any).user?.id, (req as any).user?.role);
+    const hasGlobalAccess = !gateActive || subStatus.isSubscriber;
 
     // Server-side sanitize: NEVER send locked chapter content to unauthorized readers
     const sanitizedChapters = chapters.map((ch) => {
-      const isLocked = ch.access_level && ch.access_level !== 'public' && !isSubscriber && !isAdmin;
+      const isExplicitFreePreview = ch.access_level === 'free_preview';
+      const isLocked = !hasGlobalAccess && !isExplicitFreePreview;
       let finalContent = ch.content || '';
       if (isLocked) {
         const words = (ch.content || '').split(/\s+/).filter(Boolean);
-        finalContent = words.slice(0, 80).join(' ') + '... [هذا الفصل مقفل ومتاح حصرياً للمشتركين]';
+        finalContent = words.slice(0, 75).join(' ') + '...';
       }
 
       return {
@@ -668,9 +689,10 @@ router.get('/stories/:id/chapters', async (req, res) => {
         coverImageUrl: ch.cover_image_url || '',
         readingTimeMinutes: ch.reading_time_minutes || 5,
         wordCount: ch.word_count || 0,
-        accessLevel: ch.access_level || 'public',
+        accessLevel: ch.access_level || 'subscribers_only',
         status: ch.status || 'published',
         isLocked,
+        requiresSubscription: isLocked,
         content: finalContent,
       };
     });
@@ -682,6 +704,8 @@ router.get('/stories/:id/chapters', async (req, res) => {
       authorAr: story.author_ar,
       coverImageUrl: story.cover_image_url,
       totalChapters: sanitizedChapters.length,
+      isLocked: sanitizedChapters.some((c) => c.isLocked),
+      requiresSubscription: sanitizedChapters.some((c) => c.isLocked),
       chapters: sanitizedChapters,
     });
   } catch (err: any) {

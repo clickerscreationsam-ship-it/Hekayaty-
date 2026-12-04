@@ -211,13 +211,19 @@ export default function Profile() {
 
   // Subscription / Membership State
   const [subscriptionData, setSubscriptionData] = useState<{
-    hasActiveSubscription: boolean;
-    isAdminBypass: boolean;
-    daysRemaining: number;
+    isSubscriber?: boolean;
+    isAdmin?: boolean;
+    status?: string;
+    remainingDays?: number;
+    hasActiveSubscription?: boolean;
+    isAdminBypass?: boolean;
+    daysRemaining?: number;
     activeSubscription: any;
-    queuedSubscriptions: any[];
+    scheduledSubscriptions?: any[];
+    queuedSubscriptions?: any[];
+    activePaymentRequest?: any;
     history: any[];
-    recentPaymentRequests: any[];
+    recentPaymentRequests?: any[];
   } | null>(null);
   const [subLoading, setSubLoading] = useState(false);
 
@@ -1253,7 +1259,7 @@ export default function Profile() {
               <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-soft-sand/50 dark:border-white/10 relative overflow-hidden">
                 <div className="absolute -top-12 -left-12 w-48 h-48 bg-antique-gold/10 rounded-full blur-3xl pointer-events-none" />
 
-                {subscriptionData?.isAdminBypass ? (
+                {subscriptionData?.isAdmin || subscriptionData?.isAdminBypass ? (
                   <div className="space-y-4">
                     <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-bold">
                       <Shield className="w-4 h-4" />
@@ -1264,7 +1270,7 @@ export default function Profile() {
                       حسابك يتمتع بصلاحيات الإشراف الإداري على منصة حكاياتي، مما يمنحك وصولاً مباشراً لجميع الروايات المصورة والفصول المحمية دون قيود اشتراك.
                     </p>
                   </div>
-                ) : subscriptionData?.hasActiveSubscription ? (
+                ) : subscriptionData?.isSubscriber || subscriptionData?.hasActiveSubscription ? (
                   <div className="space-y-6">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                       <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-bold">
@@ -1272,14 +1278,14 @@ export default function Profile() {
                         <span>اشتراكك نشط وفعال</span>
                       </div>
                       <span className="text-xs text-foreground/60 font-mono">
-                        معرّف الاشتراك: #{subscriptionData.activeSubscription?.id}
+                        معرّف الاشتراك: #{subscriptionData.activeSubscription?.reference_code || subscriptionData.activeSubscription?.id}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
                       <div className="md:col-span-2 space-y-3">
                         <h2 className="text-xl sm:text-2xl font-black text-foreground font-cinzel">
-                          {subscriptionData.activeSubscription?.plan?.name_ar || 'اشتراك حكاياتي بلس الشهري'}
+                          {subscriptionData.activeSubscription?.plan_name_ar || subscriptionData.activeSubscription?.plan?.name_ar || 'اشتراك حكاياتي بلس'}
                         </h2>
                         <p className="text-xs text-foreground/70 leading-relaxed">
                           {subscriptionData.activeSubscription?.plan?.description_ar || 'وصول كامل لجميع الروايات المصورة والفصول الحصرية وأعلى دقة عرض.'}
@@ -1289,16 +1295,16 @@ export default function Profile() {
                           <div>
                             <span className="text-foreground/50 block mb-1">تاريخ البداية:</span>
                             <span className="font-bold text-foreground">
-                              {subscriptionData.activeSubscription?.current_period_start
-                                ? new Date(subscriptionData.activeSubscription.current_period_start).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })
+                              {(subscriptionData.activeSubscription?.start_date || subscriptionData.activeSubscription?.startDate || subscriptionData.activeSubscription?.current_period_start)
+                                ? new Date(subscriptionData.activeSubscription?.start_date || subscriptionData.activeSubscription?.startDate || subscriptionData.activeSubscription?.current_period_start).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })
                                 : '—'}
                             </span>
                           </div>
                           <div>
                             <span className="text-foreground/50 block mb-1">تاريخ الانتهاء:</span>
                             <span className="font-bold text-foreground">
-                              {subscriptionData.activeSubscription?.current_period_end
-                                ? new Date(subscriptionData.activeSubscription.current_period_end).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })
+                              {(subscriptionData.activeSubscription?.end_date || subscriptionData.activeSubscription?.endDate || subscriptionData.activeSubscription?.current_period_end)
+                                ? new Date(subscriptionData.activeSubscription?.end_date || subscriptionData.activeSubscription?.endDate || subscriptionData.activeSubscription?.current_period_end).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })
                                 : '—'}
                             </span>
                           </div>
@@ -1309,30 +1315,30 @@ export default function Profile() {
                       <div className="p-5 rounded-2xl bg-antique-gold/10 border border-antique-gold/30 flex flex-col items-center justify-center text-center">
                         <Clock className="w-6 h-6 text-antique-gold mb-2" />
                         <span className="text-4xl font-black text-antique-gold font-mono">
-                          {subscriptionData.daysRemaining}
+                          {subscriptionData.remainingDays ?? subscriptionData.daysRemaining ?? 0}
                         </span>
                         <span className="text-xs font-bold text-foreground/80 mt-1">
-                          {subscriptionData.daysRemaining === 1 ? 'يوم متبقي' : 'أيام متبقية'}
+                          {(subscriptionData.remainingDays ?? subscriptionData.daysRemaining ?? 0) === 1 ? 'يوم متبقي' : 'أيام متبقية'}
                         </span>
                         <span className="text-[10px] text-foreground/50 mt-1">تجديد تلقائي متسلسل عند التمديد</span>
                       </div>
                     </div>
 
                     {/* Queued Subscriptions Notice */}
-                    {subscriptionData.queuedSubscriptions && subscriptionData.queuedSubscriptions.length > 0 && (
+                    {((subscriptionData.scheduledSubscriptions || subscriptionData.queuedSubscriptions || []).length > 0) && (
                       <div className="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/25 space-y-2">
                         <div className="flex items-center gap-2 text-xs font-bold text-blue-400">
                           <Calendar className="w-4 h-4" />
-                          <span>لديك {subscriptionData.queuedSubscriptions.length} باقة مجدولة في الانتظار (Queue)</span>
+                          <span>لديك {(subscriptionData.scheduledSubscriptions || subscriptionData.queuedSubscriptions || []).length} باقة مجدولة في الانتظار (Queue)</span>
                         </div>
                         <p className="text-[11px] text-foreground/75 leading-relaxed">
                           تم حفظ وتأمين أيام اشتراكك الإضافية، وستبدأ الباقات المجدولة تلقائياً فور انتهاء باقتك الحالية دون فقدان أي يوم!
                         </p>
                         <div className="space-y-1.5 pt-1">
-                          {subscriptionData.queuedSubscriptions.map((q: any) => (
+                          {(subscriptionData.scheduledSubscriptions || subscriptionData.queuedSubscriptions || []).map((q: any) => (
                             <div key={q.id} className="text-[11px] flex justify-between p-2 rounded-xl bg-black/20 text-foreground/80 font-mono">
-                              <span>{q.plan?.name_ar || 'باقة مجدولة'}</span>
-                              <span>يبدأ: {new Date(q.current_period_start).toLocaleDateString('ar-EG')} • ينتهي: {new Date(q.current_period_end).toLocaleDateString('ar-EG')}</span>
+                              <span>{q.plan_name_ar || q.plan?.name_ar || 'باقة مجدولة'}</span>
+                              <span>يبدأ: {new Date(q.start_date || q.startDate || q.current_period_start).toLocaleDateString('ar-EG')} • ينتهي: {new Date(q.end_date || q.endDate || q.current_period_end).toLocaleDateString('ar-EG')}</span>
                             </div>
                           ))}
                         </div>
@@ -1347,7 +1353,7 @@ export default function Profile() {
                     <div className="space-y-1">
                       <h2 className="text-xl sm:text-2xl font-bold text-foreground font-cinzel">ليس لديك اشتراك نشط حالياً</h2>
                       <p className="text-xs text-foreground/60 max-w-md mx-auto leading-relaxed">
-                        انضم لعالم حكاياتي بلس واستمتع بقراءة غير محدودة لجميع الروايات المصورة والفصول الحصرية بـ 99 ج.م فقط شهرياً.
+                        انضم لعالم حكاياتي بلس واستمتع بقراءة غير محدودة لجميع الروايات المصورة والفصول الحصرية.
                       </p>
                     </div>
 
@@ -1357,7 +1363,7 @@ export default function Profile() {
                         className="px-6 py-2.5 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy font-bold text-xs shadow-md hover:brightness-110 transition-all flex items-center gap-2"
                       >
                         <Crown className="w-4 h-4" />
-                        <span>عرض باقات الاشتراك (99 ج.م)</span>
+                        <span>عرض باقات الاشتراك</span>
                       </Link>
                       <Link
                         href="/subscribe/redeem"
@@ -1372,7 +1378,7 @@ export default function Profile() {
               </div>
 
               {/* Pending / In-Review Payment Requests */}
-              {subscriptionData?.recentPaymentRequests && subscriptionData.recentPaymentRequests.length > 0 && (
+              {((subscriptionData?.recentPaymentRequests && subscriptionData.recentPaymentRequests.length > 0) || subscriptionData?.activePaymentRequest) && (
                 <div className="glass-panel p-5 rounded-3xl border border-soft-sand/50 dark:border-white/10 space-y-3">
                   <h4 className="text-xs font-bold text-foreground font-cinzel flex items-center gap-2">
                     <CreditCard className="w-4 h-4 text-antique-gold" />
@@ -1380,16 +1386,18 @@ export default function Profile() {
                   </h4>
 
                   <div className="space-y-2">
-                    {subscriptionData.recentPaymentRequests.map((req: any) => (
+                    {(subscriptionData?.recentPaymentRequests || [subscriptionData.activePaymentRequest]).filter(Boolean).map((req: any) => (
                       <div key={req.id} className="p-3.5 rounded-2xl bg-black/5 dark:bg-white/[0.02] border border-soft-sand/40 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2 font-bold text-foreground">
-                            <span>{req.plan?.name_ar || 'باقة اشتراك'}</span>
-                            <span className="text-foreground/40 font-mono">#{req.id.slice(0, 8)}</span>
+                            <span>{req.planNameAr || req.plan?.name_ar || 'باقة اشتراك'}</span>
+                            <span className="text-foreground/40 font-mono">#{req.reference || String(req.id).slice(0, 8)}</span>
                           </div>
                           <div className="text-[11px] text-foreground/60 flex items-center gap-3">
-                            <span>المبلغ: {Number(req.amount_egp || 0).toFixed(2)} ج.م</span>
-                            {req.transaction_reference && <span>الرقم المرجعي: {req.transaction_reference}</span>}
+                            <span>المبلغ: {Number(req.priceEgp ?? req.amount_egp ?? 0).toFixed(2)} ج.م</span>
+                            {(req.transactionReference || req.transaction_reference) && (
+                              <span>الرقم المرجعي: {req.transactionReference || req.transaction_reference}</span>
+                            )}
                           </div>
                         </div>
 
@@ -1407,7 +1415,7 @@ export default function Profile() {
 
                           {req.status === 'pending_payment' && (
                             <Link
-                              href={`/subscribe/payment?plan=${req.plan_id}&requestId=${req.id}`}
+                              href="/subscribe/payment"
                               className="px-3 py-1 rounded-xl bg-antique-gold text-midnight-navy font-bold text-[10px] hover:brightness-110"
                             >
                               إرسال الإشعار
@@ -1421,7 +1429,7 @@ export default function Profile() {
               )}
 
               {/* Action Buttons for active users */}
-              {subscriptionData?.hasActiveSubscription && (
+              {(subscriptionData?.isSubscriber || subscriptionData?.hasActiveSubscription) && (
                 <div className="flex flex-wrap gap-3">
                   <Link
                     href="/subscribe"
@@ -1445,20 +1453,20 @@ export default function Profile() {
                 <div className="glass-panel p-5 rounded-3xl border border-soft-sand/50 dark:border-white/10 space-y-3">
                   <h4 className="text-xs font-bold text-foreground font-cinzel flex items-center gap-2">
                     <Clock className="w-4 h-4 text-foreground/60" />
-                    <span>سجل الاشتراكات السابقة</span>
+                    <span>سجل الاشتراكات</span>
                   </h4>
 
                   <div className="divide-y divide-soft-sand/40 dark:divide-white/5 text-xs">
                     {subscriptionData.history.map((sub: any) => (
                       <div key={sub.id} className="py-2.5 flex items-center justify-between">
                         <div>
-                          <p className="font-bold text-foreground">{sub.plan?.name_ar || 'باقة سابقة'}</p>
+                          <p className="font-bold text-foreground">{sub.planNameAr || sub.plan?.name_ar || 'باقة اشتراك'}</p>
                           <span className="text-[11px] text-foreground/50 font-mono">
-                            {new Date(sub.current_period_start).toLocaleDateString('ar-EG')} - {new Date(sub.current_period_end).toLocaleDateString('ar-EG')}
+                            {new Date(sub.startDate || sub.start_date || sub.current_period_start).toLocaleDateString('ar-EG')} - {new Date(sub.endDate || sub.end_date || sub.current_period_end).toLocaleDateString('ar-EG')}
                           </span>
                         </div>
                         <span className="px-2 py-0.5 rounded-full text-[10px] bg-white/5 text-foreground/60">
-                          {sub.status === 'expired' ? 'منتهي' : sub.status === 'revoked' ? 'ملغي' : sub.status}
+                          {sub.status === 'active' ? 'نشط' : sub.status === 'scheduled' ? 'مجدول' : sub.status === 'expired' ? 'منتهي' : sub.status === 'revoked' ? 'ملغي' : sub.status}
                         </span>
                       </div>
                     ))}

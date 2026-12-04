@@ -1,7 +1,7 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { supabaseAdmin } from '../lib/supabase';
-import { checkUserSubscriptionStatus } from '../services/subscriptionService';
+import { checkUserSubscriptionStatus, isSubscriptionGateActive } from '../services/subscriptionService';
 import crypto from 'crypto';
 
 export const seriesPlatformRouter: IRouter = Router();
@@ -49,7 +49,7 @@ interface SeriesEpisode {
   status: 'published' | 'scheduled' | 'draft';
   publication_date: string;
   scheduled_at?: string;
-  access_level: 'free' | 'registered' | 'premium';
+  access_level: 'free' | 'free_preview' | 'registered' | 'premium';
   author_notes?: string;
   views_count: number;
   likes_count: number;
@@ -347,13 +347,33 @@ seriesPlatformRouter.get('/:slug', async (req, res) => {
     // Increment view count
     series.views_count += 1;
 
+    const gateActive = await isSubscriptionGateActive();
+    const subStatus = await checkUserSubscriptionStatus((req as any).user?.id, (req as any).user?.role);
+
     const seasons = inMemorySeasons
       .filter((sea) => sea.series_id === series.id && sea.status === 'published')
       .sort((a, b) => a.number - b.number);
 
-    const episodes = inMemoryEpisodes
+    const rawEpisodes = inMemoryEpisodes
       .filter((ep) => ep.series_id === series.id && ep.status === 'published')
       .sort((a, b) => a.episode_number - b.episode_number);
+
+    const episodes = rawEpisodes.map((ep) => {
+      const hasAccess = gateActive
+        ? ep.access_level === 'free_preview' || subStatus.isSubscriber
+        : !ep.access_level || ep.access_level === 'free' || ep.access_level === 'free_preview' || subStatus.isSubscriber;
+      if (hasAccess) {
+        return { ...ep, is_locked: false, requires_subscription: false };
+      }
+      return {
+        ...ep,
+        content_ar: ep.content_ar ? ep.content_ar.split(/\s+/).filter(Boolean).slice(0, 40).join(' ') + '...' : '',
+        comic_pages: [],
+        pdf_url: undefined,
+        is_locked: true,
+        requires_subscription: true,
+      };
+    });
 
     // Related series in same genre or world
     const related = inMemorySeries
@@ -376,6 +396,7 @@ seriesPlatformRouter.get('/:slug', async (req, res) => {
 // GET /api/series-platform/:slug/episodes/:episodeId — Episode Reader View
 seriesPlatformRouter.get('/:slug/episodes/:episodeId', async (req, res) => {
   try {
+    await ensureStoreLoaded();
     const { slug, episodeId } = req.params;
     const series = inMemorySeries.find((s) => s.slug === slug || s.id === slug);
 
@@ -405,17 +426,20 @@ seriesPlatformRouter.get('/:slug/episodes/:episodeId', async (req, res) => {
     const season = episode.season_id ? inMemorySeasons.find((sea) => sea.id === episode.season_id) : null;
 
     // Subscription & Content Protection Check
-    const isFree = !episode.access_level || episode.access_level === 'free';
+    const gateActive = await isSubscriptionGateActive();
     const subStatus = await checkUserSubscriptionStatus((req as any).user?.id, (req as any).user?.role);
-    const hasAccess = isFree || subStatus.isSubscriber;
+    const hasAccess = gateActive
+      ? episode.access_level === 'free_preview' || subStatus.isSubscriber
+      : !episode.access_level || episode.access_level === 'free' || episode.access_level === 'free_preview' || subStatus.isSubscriber;
 
     let sanitizedEpisode: any = { ...episode };
     if (!hasAccess) {
       sanitizedEpisode.is_locked = true;
       sanitizedEpisode.requires_subscription = true;
+      sanitizedEpisode.pdf_url = undefined;
       if (episode.content_type === 'novel' && episode.content_ar) {
         const words = episode.content_ar.split(/\s+/).filter(Boolean);
-        sanitizedEpisode.content_ar = words.slice(0, 60).join(' ') + '\n\n[🔒 هذا الفصل متاح حصرياً لأعضاء حكاياتي بلس المشتركين. اشترك الآن لإكمال القراءة.]';
+        sanitizedEpisode.content_ar = words.slice(0, 60).join(' ') + '...';
       } else if (episode.content_type === 'comic' && episode.comic_pages) {
         sanitizedEpisode.comic_pages = episode.comic_pages.map((p, idx) => ({
           ...p,
@@ -460,6 +484,7 @@ seriesPlatformRouter.get('/:slug/episodes/:episodeId', async (req, res) => {
 // POST /api/series-platform/:id/follow — Follow / Unfollow Series
 seriesPlatformRouter.post('/:id/follow', requireAuth, async (req: any, res) => {
   try {
+    await ensureStoreLoaded();
     const userId = req.user.id;
     const seriesId = req.params.id;
     const key = `${userId}:${seriesId}`;
@@ -487,6 +512,7 @@ seriesPlatformRouter.post('/:id/follow', requireAuth, async (req: any, res) => {
 // POST /api/series-platform/:id/favorite — Favorite / Unfavorite Series
 seriesPlatformRouter.post('/:id/favorite', requireAuth, async (req: any, res) => {
   try {
+    await ensureStoreLoaded();
     const userId = req.user.id;
     const seriesId = req.params.id;
     const key = `${userId}:${seriesId}`;
@@ -507,6 +533,7 @@ seriesPlatformRouter.post('/:id/favorite', requireAuth, async (req: any, res) =>
 // POST /api/series-platform/:id/episodes/:episodeId/progress — Save Reading Progress
 seriesPlatformRouter.post('/:id/episodes/:episodeId/progress', requireAuth, async (req: any, res) => {
   try {
+    await ensureStoreLoaded();
     const userId = req.user.id;
     const { id: seriesId, episodeId } = req.params;
     const { isCompleted } = req.body;
@@ -678,6 +705,7 @@ adminSeriesPlatformRouter.post('/', async (req: any, res) => {
 // PUT /api/admin/series-platform/:id — Update Series
 adminSeriesPlatformRouter.put('/:id', async (req: any, res) => {
   try {
+    await ensureStoreLoaded();
     const userId = req.user.id;
     const seriesId = req.params.id;
     const idx = inMemorySeries.findIndex((s) => s.id === seriesId);
@@ -743,6 +771,7 @@ adminSeriesPlatformRouter.delete('/:id', async (req: any, res) => {
 // POST /api/admin/series-platform/:id/seasons — Create Season or Volume
 adminSeriesPlatformRouter.post('/:id/seasons', async (req: any, res) => {
   try {
+    await ensureStoreLoaded();
     const userId = req.user.id;
     const seriesId = req.params.id;
     const series = inMemorySeries.find((s) => s.id === seriesId);
@@ -812,6 +841,7 @@ adminSeriesPlatformRouter.delete('/:id/seasons/:seasonId', async (req: any, res)
 // POST /api/admin/series-platform/:id/episodes — Create Episode, Chapter, or Comic Issue
 adminSeriesPlatformRouter.post('/:id/episodes', async (req: any, res) => {
   try {
+    await ensureStoreLoaded();
     const userId = req.user.id;
     const seriesId = req.params.id;
     const series = inMemorySeries.find((s) => s.id === seriesId);
@@ -868,7 +898,7 @@ adminSeriesPlatformRouter.post('/:id/episodes', async (req: any, res) => {
       status: status || 'published',
       publication_date: publication_date || new Date().toISOString(),
       scheduled_at: status === 'scheduled' ? (scheduled_at || publication_date) : undefined,
-      access_level: access_level || 'free',
+      access_level: access_level || 'premium',
       author_notes,
       views_count: 0,
       likes_count: 0,
@@ -897,6 +927,7 @@ adminSeriesPlatformRouter.post('/:id/episodes', async (req: any, res) => {
 // PUT /api/admin/series-platform/:id/episodes/:episodeId — Update Episode
 adminSeriesPlatformRouter.put('/:id/episodes/:episodeId', async (req: any, res) => {
   try {
+    await ensureStoreLoaded();
     const userId = req.user.id;
     const { episodeId } = req.params;
     const idx = inMemoryEpisodes.findIndex((e) => e.id === episodeId);

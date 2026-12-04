@@ -24,6 +24,9 @@ export default function SubscriptionPlansPage() {
   async function loadData() {
     setLoading(true);
     try {
+      const params = new URLSearchParams(window.location.search);
+      const preselectPlanId = params.get('plan');
+
       const [fetchedPlans, fetchedSettings, mySub] = await Promise.all([
         api.getSubscriptionPlans(),
         api.getSubscriptionSettings(),
@@ -33,7 +36,10 @@ export default function SubscriptionPlansPage() {
       setSettings(fetchedSettings);
       setSubStatus(mySub);
       if (fetchedPlans.length > 0) {
-        setSelectedPlan(fetchedPlans.find((p: any) => p.isFeatured) || fetchedPlans[0]);
+        const matched = preselectPlanId
+          ? fetchedPlans.find((p: any) => p.id === preselectPlanId)
+          : null;
+        setSelectedPlan(matched || fetchedPlans.find((p: any) => p.isFeatured) || fetchedPlans[0]);
       }
     } catch {
       // Fallback loaded
@@ -155,8 +161,10 @@ export default function SubscriptionPlansPage() {
                   key={plan.id}
                   onClick={() => setSelectedPlan(plan)}
                   className={`relative rounded-3xl p-8 flex flex-col justify-between transition-all duration-300 cursor-pointer ${
-                    isFeatured
-                      ? 'bg-gradient-to-b from-zinc-900/90 via-zinc-900/60 to-black border-2 border-[#D4AF37] shadow-[0_0_35px_rgba(212,175,55,0.25)] scale-105 z-10'
+                    isSelected
+                      ? 'bg-gradient-to-b from-zinc-900/95 via-zinc-900/70 to-black border-2 border-[#D4AF37] shadow-[0_0_35px_rgba(212,175,55,0.28)] scale-[1.03] z-10'
+                      : isFeatured
+                      ? 'bg-gradient-to-b from-zinc-900/90 via-zinc-900/60 to-black border-2 border-[#D4AF37]/70 shadow-[0_0_25px_rgba(212,175,55,0.18)]'
                       : 'bg-zinc-950/70 border border-zinc-800/80 hover:border-zinc-700 hover:bg-zinc-900/50'
                   }`}
                 >

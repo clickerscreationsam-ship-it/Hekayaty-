@@ -168,6 +168,115 @@ let inMemorySettings: SubscriptionSettings = {
 };
 
 // ---------------------------------------------------------------------------
+// 0. AUTHORITATIVE SUPABASE SYNC HELPERS (Plans, Settings, Gate Status)
+// ---------------------------------------------------------------------------
+export function normalizeFeatures(raw: any): string[] {
+  if (Array.isArray(raw)) return raw.map(String);
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return raw ? [raw] : [];
+    }
+  }
+  return [];
+}
+
+export function mapDbPlan(p: any): SubscriptionPlan {
+  return {
+    id: String(p.id),
+    name_ar: p.name_ar || '',
+    name_en: p.name_en || p.name_ar || '',
+    description_ar: p.description_ar || '',
+    description_en: p.description_en || '',
+    price_egp: Number(p.price_egp ?? p.price_egp_monthly ?? 99),
+    duration_days: Number(p.duration_days || 30),
+    features: normalizeFeatures(p.features),
+    display_order: Number(p.display_order || 1),
+    is_featured: !!p.is_featured,
+    is_active: p.is_active !== false,
+    is_archived: !!p.is_archived,
+    created_at: p.created_at || new Date().toISOString(),
+  };
+}
+
+export async function getPlansFromDb(options?: {
+  onlyActive?: boolean;
+  includeArchived?: boolean;
+}): Promise<SubscriptionPlan[]> {
+  const { onlyActive = false, includeArchived = false } = options || {};
+  try {
+    let query = supabaseAdmin
+      .from('subscription_plans')
+      .select('*')
+      .order('display_order', { ascending: true });
+
+    if (!includeArchived) {
+      query = query.eq('is_archived', false);
+    }
+    if (onlyActive) {
+      query = query.eq('is_active', true);
+    }
+
+    const { data, error } = await query;
+    if (!error && Array.isArray(data) && data.length > 0) {
+      const mapped = data.map(mapDbPlan);
+      if (!includeArchived && !onlyActive) {
+        inMemoryPlans = mapped;
+      }
+      return mapped;
+    }
+  } catch {
+    // Fallback to in-memory plans below
+  }
+
+  return inMemoryPlans.filter((p) => {
+    if (!includeArchived && p.is_archived) return false;
+    if (onlyActive && !p.is_active) return false;
+    return true;
+  });
+}
+
+let lastSettingsFetch = 0;
+export async function getSettingsFromDb(force = false): Promise<SubscriptionSettings> {
+  const now = Date.now();
+  if (!force && now - lastSettingsFetch < 10000 && inMemorySettings) {
+    return inMemorySettings;
+  }
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('subscription_settings')
+      .select('*')
+      .eq('id', 'instapay')
+      .maybeSingle();
+
+    if (!error && data) {
+      inMemorySettings = {
+        id: data.id || 'instapay',
+        instapay_address: data.instapay_address || 'hekayaty@instapay',
+        recipient_name: data.recipient_name || 'منصة حكاياتي للنشر الرقمي',
+        phone_number: data.phone_number || '01023456789',
+        instructions_ar: data.instructions_ar || inMemorySettings.instructions_ar,
+        instructions_en: data.instructions_en || inMemorySettings.instructions_en,
+        qr_code_url: data.qr_code_url || '/assets/instapay_qr_sample.png',
+        is_enabled: data.is_enabled !== false,
+        updated_at: data.updated_at || new Date().toISOString(),
+      };
+      lastSettingsFetch = now;
+    }
+  } catch {
+    // Keep cached settings
+  }
+  return inMemorySettings;
+}
+
+export async function isSubscriptionGateActive(): Promise<boolean> {
+  const settings = await getSettingsFromDb();
+  return settings.is_enabled !== false;
+}
+
+// ---------------------------------------------------------------------------
 // 1. SUBSCRIPTION QUEUE ENGINE (Concurreny-Safe & Date Continuity)
 // ---------------------------------------------------------------------------
 export async function calculateQueueDates(
@@ -188,8 +297,8 @@ export async function calculateQueueDates(
       .gt('end_date', now.toISOString())
       .order('end_date', { ascending: false });
 
-    if (!error && data && data.length > 0) {
-      activeSubs = data.map((d: any) => ({
+    if (!error) {
+      activeSubs = (data || []).map((d: any) => ({
         ...d,
         start_date: d.start_date,
         end_date: d.end_date,
@@ -273,7 +382,7 @@ export async function checkUserSubscriptionStatus(
   const now = new Date();
 
   try {
-    const { data } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from('subscriptions')
       .select('*')
       .eq('user_id', userId)
@@ -281,13 +390,24 @@ export async function checkUserSubscriptionStatus(
       .order('start_date', { ascending: true });
 
     let userSubs: UserSubscription[] = [];
-    if (data && data.length > 0) {
-      userSubs = data;
+    if (!error) {
+      userSubs = (data || []) as UserSubscription[];
     } else {
       userSubs = inMemorySubscriptions.filter(
         (s) => s.user_id === userId && ['active', 'scheduled'].includes(s.status)
       );
     }
+
+    // Attach plan_name_ar if missing
+    const plans = await getPlansFromDb({ includeArchived: true });
+    const planMap = new Map(plans.map((p) => [p.id, p]));
+    userSubs = userSubs.map((s) => ({
+      ...s,
+      plan_name_ar:
+        s.plan_name_ar ||
+        (s.plan_id ? planMap.get(s.plan_id)?.name_ar : undefined) ||
+        (s.source === 'admin_grant' ? 'منحة إدارية مجانية' : s.source === 'code' ? 'اشتراك بكود هدية' : 'عضوية حكاياتي بلس'),
+    }));
 
     // Check if any scheduled subscription should now be active
     for (const sub of userSubs) {
@@ -416,4 +536,8 @@ export function getInMemorySettings() {
 }
 export function setInMemorySettings(s: SubscriptionSettings) {
   inMemorySettings = s;
+  lastSettingsFetch = Date.now();
+}
+export function invalidateSettingsCache() {
+  lastSettingsFetch = 0;
 }

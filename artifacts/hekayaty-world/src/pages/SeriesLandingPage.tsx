@@ -328,6 +328,12 @@ export default function SeriesLandingPage() {
                         <span>{ep.content_type === 'comic' ? '🖼️ مصور' : '📖 روائي'}</span>
                         <span>•</span>
                         <span>{ep.reading_time_minutes || 5} دقائق</span>
+                        {ep.is_locked ? (
+                          <span className="inline-flex items-center gap-1 text-amber-400 font-bold">
+                            <Lock className="w-3 h-3" />
+                            <span>للمشتركين</span>
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   </div>

@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { SEOHead } from '@/components/common/SEOHead';
 import { SocialShareModal } from '@/components/common/SocialShareModal';
 import { api } from '@/lib/api';
+import { SubscriptionPaywall } from '@/components/subscription/SubscriptionPaywall';
 import {
   Key,
   Clock,
@@ -241,6 +242,14 @@ export default function MysteryEpisodeReader() {
         >
           {episode.content_ar}
         </article>
+
+        {(episode.is_locked || episode.requires_subscription) && (
+          <SubscriptionPaywall
+            title="هذه الحلقة متاحة حصرياً لمشتركي حكاياتي بلس"
+            description="لقد قرأت المقتطف التمهيدي من لغز حكاياتي اليومي. اشترك الآن لفك القفل ومتابعة الألغاز والحلقات الكاملة."
+            returnUrl={`/mystery/${slug}`}
+          />
+        )}
 
         {/* Episode Footer & Navigation */}
         <div className="pt-12 border-t border-zinc-800 space-y-8">

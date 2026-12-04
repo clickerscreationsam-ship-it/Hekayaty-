@@ -646,19 +646,25 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
                   <thead className="bg-zinc-900/90 text-zinc-400 border-b border-zinc-800">
                     <tr>
                       <th className="p-4">كود الاشتراك</th>
-                      <th className="p-4">معرف المستخدم</th>
-                      <th className="p-4">المدة</th>
+                      <th className="p-4">المستخدم</th>
+                      <th className="p-4">المدة والباقة</th>
                       <th className="p-4">تاريخ البدء والانتهاء</th>
                       <th className="p-4">المصدر</th>
-                      <th className="p-4">الحالة</th>
+                      <th className="p-4">الحالة والإجراء</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800">
                     {activeSubscriptions.map((sub) => (
                       <tr key={sub.id} className="hover:bg-zinc-900/40 transition">
                         <td className="p-4 font-mono font-bold text-white">{sub.reference_code}</td>
-                        <td className="p-4 font-mono text-zinc-400">{sub.user_id}</td>
-                        <td className="p-4 font-bold text-zinc-200">{sub.duration_days} يوماً</td>
+                        <td className="p-4">
+                          <span className="block font-semibold text-zinc-200">{sub.user_name || sub.user_email || 'مستخدم'}</span>
+                          <span className="text-[10px] font-mono text-zinc-500">{sub.user_id}</span>
+                        </td>
+                        <td className="p-4">
+                          <span className="font-bold text-zinc-200 block">{sub.duration_days} يوماً</span>
+                          <span className="text-[10px] text-zinc-400">{sub.plan_name_ar || ''}</span>
+                        </td>
                         <td className="p-4 text-zinc-300">
                           <div>من: <span className="font-mono text-zinc-400">{new Date(sub.start_date).toLocaleDateString('ar-EG')}</span></div>
                           <div>إلى: <span className="font-mono text-emerald-400">{new Date(sub.end_date).toLocaleDateString('ar-EG')}</span></div>
@@ -669,16 +675,47 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
                           </span>
                         </td>
                         <td className="p-4">
-                          {sub.status === 'active' && (
-                            <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-[11px] font-bold">
-                              نشط حالياً
-                            </span>
-                          )}
-                          {sub.status === 'scheduled' && (
-                            <span className="px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 text-[11px] font-bold">
-                              مجدول في الطابور
-                            </span>
-                          )}
+                          <div className="flex items-center gap-2">
+                            {sub.status === 'active' && (
+                              <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-[11px] font-bold">
+                                نشط حالياً
+                              </span>
+                            )}
+                            {sub.status === 'scheduled' && (
+                              <span className="px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 text-[11px] font-bold">
+                                مجدول في الطابور
+                              </span>
+                            )}
+                            {sub.status === 'revoked' && (
+                              <span className="px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/30 text-[11px] font-bold">
+                                ملغي
+                              </span>
+                            )}
+                            {sub.status === 'expired' && (
+                              <span className="px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-400 text-[11px] font-bold">
+                                منتهي
+                              </span>
+                            )}
+                            {(sub.status === 'active' || sub.status === 'scheduled') && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const reason = window.prompt('اكتب سبب إيقاف هذا الاشتراك:');
+                                  if (!reason || !reason.trim()) return;
+                                  try {
+                                    await api.adminRevokeSubscription(sub.id, reason.trim());
+                                    toast({ title: 'تم الإيقاف', description: 'تم إيقاف الاشتراك وسحب الصلاحية بنجاح.' });
+                                    await loadAllData();
+                                  } catch (err: any) {
+                                    toast({ title: 'خطأ', description: err.message, variant: 'destructive' });
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[10px] font-bold transition"
+                              >
+                                إيقاف
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -772,7 +809,7 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
                               <span className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 text-[10px]">معطل</span>
                             )}
                           </td>
-                          <td className="p-4 font-mono text-zinc-400">{c.redeemed_by || '—'}</td>
+                          <td className="p-4 font-mono text-zinc-400">{c.redeemed_by_label || c.redeemed_by || '—'}</td>
                           <td className="p-4">
                             {!c.is_redeemed && (
                               <button
@@ -857,7 +894,7 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
                     className="w-4 h-4 rounded text-[#D4AF37] focus:ring-[#D4AF37] bg-zinc-900 border-zinc-700"
                   />
                   <label htmlFor="enableInstapay" className="text-xs font-bold text-zinc-200 cursor-pointer">
-                    تفعيل استقبال طلبات الاشتراك عبر إنستاباي
+                    تفعيل منظومة الاشتراكات المدفوعة وإغلاق المحتوى الحصري لغير المشتركين (واستقبال طلبات إنستاباي)
                   </label>
                 </div>
 
@@ -1065,11 +1102,11 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
 
             <form onSubmit={handleGrantSubscription} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">معرف المستخدم (UUID) *</label>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">البريد الإلكتروني أو معرف المستخدم (UUID) *</label>
                 <input
                   type="text"
                   required
-                  placeholder="معرف حساب المستخدم في النظام"
+                  placeholder="أدخل البريد الإلكتروني للقارئ أو الـ UUID"
                   value={grantForm.userId}
                   onChange={(e) => setGrantForm({ ...grantForm, userId: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-zinc-800 border border-zinc-700 text-white text-xs font-mono"
