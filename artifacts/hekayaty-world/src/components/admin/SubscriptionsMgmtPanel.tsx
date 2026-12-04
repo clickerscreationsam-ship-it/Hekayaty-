@@ -23,6 +23,8 @@ import {
   Settings,
   X,
   FileText,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 interface SubscriptionsMgmtPanelProps {
@@ -83,8 +85,30 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
   const [reqSearch, setReqSearch] = useState('');
   const [codeSearch, setCodeSearch] = useState('');
   const [codeStatusFilter, setCodeStatusFilter] = useState('all');
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+
+  async function handleCopyCode(value: string) {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = value;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopiedCode(value);
+    toast({ title: 'تم نسخ الكود', description: value });
+    setTimeout(() => {
+      setCopiedCode((prev) => (prev === value ? null : prev));
+    }, 1800);
+  }
 
   useEffect(() => {
     loadAllData();
@@ -656,7 +680,23 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
                   <tbody className="divide-y divide-zinc-800">
                     {activeSubscriptions.map((sub) => (
                       <tr key={sub.id} className="hover:bg-zinc-900/40 transition">
-                        <td className="p-4 font-mono font-bold text-white">{sub.reference_code}</td>
+                        <td className="p-4 font-mono font-bold text-white">
+                          <div className="inline-flex items-center gap-2">
+                            <span>{sub.reference_code}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCode(sub.reference_code)}
+                              className="p-1 rounded-md bg-zinc-800/80 hover:bg-zinc-700 text-zinc-400 hover:text-white transition"
+                              title="نسخ كود الاشتراك"
+                            >
+                              {copiedCode === sub.reference_code ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </td>
                         <td className="p-4">
                           <span className="block font-semibold text-zinc-200">{sub.user_name || sub.user_email || 'مستخدم'}</span>
                           <span className="text-[10px] font-mono text-zinc-500">{sub.user_id}</span>
@@ -749,6 +789,25 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
                     <Download className="w-4 h-4" />
                     <span>تصدير كملف CSV</span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const available = codes
+                        .filter((c) => !c.is_redeemed && c.is_active)
+                        .filter((c) => !codeSearch || c.code.includes(codeSearch.toUpperCase()))
+                        .map((c) => c.code);
+                      if (available.length === 0) {
+                        toast({ title: 'لا توجد أكواد متاحة للنسخ', variant: 'destructive' });
+                        return;
+                      }
+                      handleCopyCode(available.join('\n'));
+                    }}
+                    className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 text-xs font-bold transition flex items-center gap-1.5"
+                  >
+                    <Copy className="w-4 h-4" />
+                    <span>نسخ المتاح ({codes.filter((c) => !c.is_redeemed && c.is_active).length})</span>
+                  </button>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -795,7 +854,31 @@ export function SubscriptionsMgmtPanel({ toast }: SubscriptionsMgmtPanelProps) {
                       })
                       .map((c) => (
                         <tr key={c.id} className="hover:bg-zinc-900/40 transition">
-                          <td className="p-4 font-mono font-bold text-amber-300 tracking-wider">{c.code}</td>
+                          <td className="p-4 font-mono font-bold text-amber-300 tracking-wider">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyCode(c.code)}
+                                className="hover:text-amber-200 transition text-right"
+                                title="انقر لنسخ الكود"
+                              >
+                                {c.code}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyCode(c.code)}
+                                className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition"
+                                title="نسخ الكود"
+                                aria-label={`نسخ ${c.code}`}
+                              >
+                                {copiedCode === c.code ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </td>
                           <td className="p-4 font-semibold text-zinc-200">{c.duration_days} يوماً</td>
                           <td className="p-4 font-mono text-zinc-500">{new Date(c.created_at).toLocaleDateString('ar-EG')}</td>
                           <td className="p-4">
