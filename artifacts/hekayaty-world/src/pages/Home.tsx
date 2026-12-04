@@ -359,41 +359,50 @@ export default function Home() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {series.map((s: any) => (
-              <Link
-                key={s.id}
-                href={`/series/${s.slug || s.id}`}
-                className="glass-panel p-4 rounded-3xl border border-[#D8C5A8] dark:border-white/10 hover:border-[#087C7B] dark:hover:border-[#C5A15B]/50 transition-all flex flex-col justify-between group shadow-md"
-              >
-                <div>
-                  <div className="aspect-[16/10] rounded-2xl overflow-hidden mb-3 bg-[#EFE5D4] dark:bg-zinc-900">
-                    <img
-                      src={s.coverImage || '/assets/generated_images/comic_1.jpg'}
-                      alt={s.titleAr}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-                  </div>
-                  <div className="flex justify-between items-center text-[11px] text-[#604735] dark:text-zinc-400 mb-1">
-                    <span className="text-[#087C7B] dark:text-[#E1C58B] font-semibold">
-                      {s.status === 'ongoing' ? 'مستمرة' : s.status === 'completed' ? 'مكتملة' : 'متاحة'}
-                    </span>
-                    <span>{s.issueCount || 1} فصول/أعداد</span>
-                  </div>
-                  <h3 className="text-base font-bold text-[#2A1F17] dark:text-white group-hover:text-[#087C7B] dark:group-hover:text-[#E1C58B] transition-colors mb-1">
-                    {s.titleAr}
-                  </h3>
-                  <p className="text-xs text-[#604735] dark:text-zinc-400 line-clamp-2 leading-relaxed">
-                    {s.descriptionAr}
-                  </p>
-                </div>
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-6">
+            {series.map((s: any) => {
+              const cleanDesc = String(s.descriptionAr || '')
+                .replace(/^#+\s*/gm, '')
+                .replace(/#+\s*/g, '')
+                .replace(/\*\*/g, '')
+                .trim();
 
-                <div className="pt-3 mt-3 border-t border-[#D8C5A8]/50 dark:border-white/5 flex items-center justify-between text-xs text-[#087C7B] dark:text-[#E1C58B] font-semibold">
-                  <span>تصفح أعداد السلسلة</span>
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </div>
-              </Link>
-            ))}
+              return (
+                <Link
+                  key={s.id}
+                  href={`/series/${s.slug || s.id}`}
+                  className="glass-panel p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-[#D8C5A8] dark:border-white/10 hover:border-[#087C7B] dark:hover:border-[#C5A15B]/50 transition-all flex flex-col justify-between group shadow-md hover:-translate-y-1"
+                >
+                  <div>
+                    <div className="relative aspect-[2/3] rounded-xl sm:rounded-2xl overflow-hidden mb-2.5 sm:mb-3.5 bg-[#EFE5D4] dark:bg-zinc-900 shadow-sm">
+                      <img
+                        src={s.coverImage || '/assets/generated_images/comic_1.jpg'}
+                        alt={s.titleAr}
+                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent opacity-60 pointer-events-none" />
+                    </div>
+                    <div className="flex flex-wrap justify-between items-center gap-1 text-[10px] sm:text-[11px] text-[#604735] dark:text-zinc-400 mb-1">
+                      <span className="px-2 py-0.5 rounded-md bg-[#087C7B]/10 dark:bg-[#C5A15B]/15 text-[#087C7B] dark:text-[#E1C58B] font-semibold">
+                        {s.status === 'ongoing' ? 'مستمرة' : s.status === 'completed' ? 'مكتملة' : 'متاحة'}
+                      </span>
+                      <span>{s.issueCount || 1} فصول/أعداد</span>
+                    </div>
+                    <h3 className="text-sm sm:text-base font-bold text-[#2A1F17] dark:text-white group-hover:text-[#087C7B] dark:group-hover:text-[#E1C58B] transition-colors mb-1 line-clamp-1">
+                      {s.titleAr}
+                    </h3>
+                    <p className="text-[11px] sm:text-xs text-[#604735] dark:text-zinc-400 line-clamp-2 leading-relaxed">
+                      {cleanDesc}
+                    </p>
+                  </div>
+
+                  <div className="pt-2.5 sm:pt-3 mt-2.5 sm:mt-3 border-t border-[#D8C5A8]/50 dark:border-white/5 flex items-center justify-between text-[11px] sm:text-xs text-[#087C7B] dark:text-[#E1C58B] font-semibold">
+                    <span>تصفح أعداد السلسلة</span>
+                    <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
       </section>

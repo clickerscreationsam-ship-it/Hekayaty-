@@ -482,46 +482,54 @@ export default function Comics() {
                   <div className="w-1.5 h-7 bg-deep-teal dark:bg-antique-gold rounded-full" />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                  {filteredComicSeries.map((s) => (
-                    <Link
-                      key={s.id}
-                      href={`/series/${s.slug || s.id}`}
-                      className="glass-panel p-4 rounded-3xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 transition-all flex flex-col justify-between group shadow-md hover:shadow-xl"
-                    >
-                      <div>
-                        <div className="relative aspect-[4/3] rounded-2xl overflow-hidden mb-3.5 bg-soft-cream/30 dark:bg-zinc-900">
-                          <img
-                            src={s.coverImage || s.cover_image_url || '/assets/generated_images/comic_1.jpg'}
-                            alt={s.titleAr || s.title_ar}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          />
-                          <div className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-midnight-navy/80 dark:bg-black/80 backdrop-blur-md text-warm-ivory border border-white/15">
-                            {s.format === 'hybrid' ? 'كوميكس ورواية' : 'سلسلة مصورة'}
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-6">
+                  {filteredComicSeries.map((s) => {
+                    const cleanDesc = String(s.descriptionAr || s.description_ar || '')
+                      .replace(/^#+\s*/gm, '')
+                      .replace(/#+\s*/g, '')
+                      .replace(/\*\*/g, '')
+                      .trim();
+
+                    return (
+                      <Link
+                        key={s.id}
+                        href={`/series/${s.slug || s.id}`}
+                        className="glass-panel p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-soft-sand/50 dark:border-white/10 hover:border-deep-teal/50 dark:hover:border-antique-gold/50 transition-all flex flex-col justify-between group shadow-md hover:shadow-xl hover:-translate-y-1"
+                      >
+                        <div>
+                          <div className="relative aspect-[2/3] rounded-xl sm:rounded-2xl overflow-hidden mb-2.5 sm:mb-3.5 bg-soft-cream/30 dark:bg-zinc-900">
+                            <img
+                              src={s.coverImage || s.cover_image_url || '/assets/generated_images/comic_1.jpg'}
+                              alt={s.titleAr || s.title_ar}
+                              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                            />
+                            <div className="absolute top-2 right-2 sm:top-2.5 sm:right-2.5 px-2 sm:px-2.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold bg-midnight-navy/80 dark:bg-black/80 backdrop-blur-md text-warm-ivory border border-white/15">
+                              {s.format === 'hybrid' ? 'كوميكس ورواية' : 'سلسلة مصورة'}
+                            </div>
                           </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5 text-[10px] sm:text-[11px]">
+                            <span className="px-2 py-0.5 rounded bg-deep-teal/10 dark:bg-white/5 text-deep-teal dark:text-antique-gold font-bold">
+                              {s.status === 'ongoing' ? 'مستمرة' : s.status === 'completed' ? 'مكتملة' : 'متاحة'}
+                            </span>
+                            <span className="text-foreground/60">{s.issueCount || 1} فصول/أعداد</span>
+                          </div>
+
+                          <h3 className="text-sm sm:text-base font-bold text-foreground font-cinzel group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors mb-1 line-clamp-1">
+                            {s.titleAr || s.title_ar}
+                          </h3>
+                          <p className="text-[11px] sm:text-xs text-foreground/65 line-clamp-2 leading-relaxed">
+                            {cleanDesc}
+                          </p>
                         </div>
 
-                        <div className="flex items-center justify-between mb-1.5 text-[11px]">
-                          <span className="px-2 py-0.5 rounded bg-deep-teal/10 dark:bg-white/5 text-deep-teal dark:text-antique-gold font-bold">
-                            {s.status === 'ongoing' ? 'مستمرة' : s.status === 'completed' ? 'مكتملة' : 'متاحة'}
-                          </span>
-                          <span className="text-foreground/60">{s.issueCount || 1} فصول/أعداد</span>
+                        <div className="pt-2.5 sm:pt-3 mt-2.5 sm:mt-3 border-t border-soft-sand/40 dark:border-white/5 flex items-center justify-between text-[11px] sm:text-xs text-deep-teal dark:text-antique-gold font-semibold">
+                          <span>استكشف السلسلة والأعداد</span>
+                          <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
                         </div>
-
-                        <h3 className="text-base font-bold text-foreground font-cinzel group-hover:text-deep-teal dark:group-hover:text-antique-gold transition-colors mb-1">
-                          {s.titleAr || s.title_ar}
-                        </h3>
-                        <p className="text-xs text-foreground/65 line-clamp-2 leading-relaxed">
-                          {s.descriptionAr || s.description_ar}
-                        </p>
-                      </div>
-
-                      <div className="pt-3 mt-3 border-t border-soft-sand/40 dark:border-white/5 flex items-center justify-between text-xs text-deep-teal dark:text-antique-gold font-semibold">
-                        <span>استكشف السلسلة والأعداد</span>
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </div>
-                    </Link>
-                  ))}
+                      </Link>
+                    );
+                  })}
                 </div>
               </motion.section>
             )}

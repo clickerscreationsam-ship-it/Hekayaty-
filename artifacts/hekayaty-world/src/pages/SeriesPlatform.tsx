@@ -266,7 +266,7 @@ export default function SeriesPlatform() {
               <p className="text-xs text-zinc-500">جرب تعديل معايير البحث أو تصفية الأنواع.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-6">
               {filteredSeries.map((s) => (
                 <SeriesCard key={s.id} series={s} />
               ))}
@@ -280,23 +280,29 @@ export default function SeriesPlatform() {
 
 // ─── Sub-component: Series Card ─────────────────────────────────────────────
 function SeriesCard({ series }: { series: any }) {
+  const cleanDesc = String(series.short_description_ar || series.description_ar || '')
+    .replace(/^#+\s*/gm, '')
+    .replace(/#+\s*/g, '')
+    .replace(/\*\*/g, '')
+    .trim();
+
   return (
     <Link href={`/series/${series.slug || series.id}`} className="group block">
-      <div className="bg-[#0B1220] border border-white/10 group-hover:border-[#C5A15B]/50 rounded-3xl overflow-hidden transition-all duration-300 shadow-xl flex flex-col justify-between h-full group-hover:-translate-y-1">
+      <div className="bg-[#0B1220] border border-white/10 group-hover:border-[#C5A15B]/50 rounded-2xl sm:rounded-3xl overflow-hidden transition-all duration-300 shadow-xl flex flex-col justify-between h-full group-hover:-translate-y-1">
         <div>
           {/* Cover Artwork */}
-          <div className="relative aspect-[16/10] overflow-hidden bg-black/60">
+          <div className="relative aspect-[2/3] overflow-hidden bg-black/60">
             <img
               src={series.cover_image_url}
               alt={series.title_ar}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#0B1220] via-transparent to-transparent" />
 
             {/* Badges */}
-            <div className="absolute top-3 right-3 flex items-center gap-1.5">
+            <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 flex items-center gap-1.5 flex-wrap">
               <span
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase backdrop-blur-md ${
+                className={`px-2 sm:px-2.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black uppercase backdrop-blur-md ${
                   series.format === 'novel'
                     ? 'bg-amber-500/80 text-black'
                     : series.format === 'comic'
@@ -308,32 +314,32 @@ function SeriesCard({ series }: { series: any }) {
               </span>
 
               {series.classification === 'original' && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#C5A15B] text-black">
+                <span className="px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black bg-[#C5A15B] text-black">
                   حصري
                 </span>
               )}
             </div>
 
-            <div className="absolute bottom-3 right-3 left-3 flex items-center justify-between text-[11px] text-zinc-300 font-mono">
-              <span className="bg-black/60 backdrop-blur px-2 py-0.5 rounded-md border border-white/10">
+            <div className="absolute bottom-2.5 right-2.5 left-2.5 sm:bottom-3 sm:right-3 sm:left-3 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-zinc-300 font-mono">
+              <span className="bg-black/65 backdrop-blur px-2 py-0.5 rounded-md border border-white/10 truncate">
                 {series.seasons_count || 1} مواسم • {series.episodes_count || 0} فصول
               </span>
-              <span className="bg-black/60 backdrop-blur px-2 py-0.5 rounded-md border border-white/10 flex items-center gap-1 text-amber-300">
+              <span className="bg-black/65 backdrop-blur px-2 py-0.5 rounded-md border border-white/10 flex items-center gap-1 text-amber-300 shrink-0">
                 ★ {series.rating || 4.9}
               </span>
             </div>
           </div>
 
           {/* Body Content */}
-          <div className="p-5 space-y-2">
-            <span className="text-[10px] text-[#C5A15B] font-bold uppercase tracking-wider block">
+          <div className="p-3 sm:p-5 space-y-1.5 sm:space-y-2">
+            <span className="text-[10px] text-[#C5A15B] font-bold uppercase tracking-wider block truncate">
               {series.genre}
             </span>
-            <h4 className="font-black text-white text-lg group-hover:text-[#E1C58B] transition-colors line-clamp-1">
+            <h4 className="font-black text-white text-sm sm:text-lg group-hover:text-[#E1C58B] transition-colors line-clamp-1">
               {series.title_ar}
             </h4>
-            <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">
-              {series.short_description_ar || series.description_ar}
+            <p className="text-[11px] sm:text-xs text-zinc-400 line-clamp-2 leading-relaxed">
+              {cleanDesc}
             </p>
           </div>
         </div>
