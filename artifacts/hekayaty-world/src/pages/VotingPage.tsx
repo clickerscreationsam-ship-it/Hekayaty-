@@ -146,30 +146,50 @@ export default function VotingPage() {
     return keys.reduce((acc, k) => acc + (tallyMap[k] || 0), 0);
   };
 
+  const getEffectiveVotes = (n: any) => {
+    const rawTally = round?.voteTally || {};
+    let count =
+      n.id && rawTally[n.id] !== undefined ? rawTally[n.id] : getNomineeVotes(n, rawTally);
+    if (!voted || !userVotedOption) return count;
+
+    const nomId = getNomineeId(n);
+    const prevOpt = round?.userVotedOption || null;
+    const isCurrent =
+      nomId === userVotedOption || n.name === userVotedOption || n.title === userVotedOption;
+    const wasPrev =
+      prevOpt && (nomId === prevOpt || n.name === prevOpt || n.title === prevOpt);
+
+    if (round?.hasVoted) {
+      if (wasPrev && !isCurrent) count = Math.max(0, count - 1);
+      if (isCurrent && !wasPrev) count += 1;
+    } else if (isCurrent) {
+      count += 1;
+    }
+    return count;
+  };
+
   // Live tally: optimistically adjust when user just voted/changed
   const totalVotes = (() => {
     const base = round?.totalVotes || 0;
     if (!voted) return base;
-    // If user voted for the first time (not in original round data), add 1
     if (!round?.hasVoted) return base + 1;
     return base;
   })();
 
-  const voteTally: Record<string, number> = { ...(round?.voteTally || {}) };
-  // Optimistic update: reflect user's fresh vote not yet in server tally
-  if (voted && !round?.hasVoted && userVotedOption) {
-    voteTally[userVotedOption] = (voteTally[userVotedOption] || 0) + 1;
-  }
-  // Optimistic update for vote change
-  if (voted && wasChanged && userVotedOption && round?.hasVoted) {
-    const prevOpt = round?.userVotedOption;
-    if (prevOpt && prevOpt !== userVotedOption) {
-      voteTally[prevOpt] = Math.max(0, (voteTally[prevOpt] || 0) - 1);
-      voteTally[userVotedOption] = (voteTally[userVotedOption] || 0) + 1;
-    }
-  }
+  const shouldSortByVotes =
+    voted || changeMode || eventFinished || round?.visibility !== 'hidden_until_close';
 
-  // Optimistic tally helper preserves name resolution above
+  const rankedNominees = nominees
+    .map((n: any, origIdx: number) => ({
+      nominee: n,
+      origIdx,
+      votes: getEffectiveVotes(n),
+    }))
+    .sort((a, b) => {
+      if (!shouldSortByVotes) return a.origIdx - b.origIdx;
+      if (b.votes !== a.votes) return b.votes - a.votes;
+      return a.origIdx - b.origIdx;
+    });
 
   // The card that is currently highlighted (selected to vote / already voted for)
   const highlightedCard = changeMode ? selected : (voted ? userVotedOption : selected);
@@ -541,7 +561,7 @@ export default function VotingPage() {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
-              {nominees.map((n: any, idx: number) => {
+              {rankedNominees.map(({ nominee: n, votes: candidateVotes }, idx: number) => {
                 const nomId = getNomineeId(n);
                 const nomName = getNomineeName(n);
 
@@ -559,15 +579,17 @@ export default function VotingPage() {
                 // Can click?
                 const canClick = isOpen && (changeMode || !voted);
 
-                const candidateVotes = n.id && voteTally[n.id] !== undefined ? voteTally[n.id] : getNomineeVotes(n, voteTally);
                 const percentage = totalVotes > 0 ? Math.round((candidateVotes / totalVotes) * 100) : 0;
                 const isWinner = eventFinished && winners.some((w: any) => w.id === nomId || (n.userId && w.userId === n.userId));
+                const showLiveStanding = shouldSortByVotes && totalVotes > 0 && candidateVotes > 0;
                 const nomAvatar = n.image || n.avatarUrl;
                 const hasPhoto = Boolean(nomAvatar && !brokenAvatars[nomId]);
                 const initialLetter = nomName.replace(/^(د\.|الكاتب|د\s+)/i, '').trim().charAt(0) || String(idx + 1);
 
                 return (
                   <motion.div
+                    layout
+                    transition={{ type: 'spring', stiffness: 320, damping: 28 }}
                     key={nomId || idx}
                     whileHover={canClick ? { y: -4 } : {}}
                     whileTap={canClick ? { scale: 0.985 } : {}}
@@ -632,8 +654,24 @@ export default function VotingPage() {
 
                       {/* Top-right Rank / Winner badge */}
                       <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md border border-white/15 text-zinc-200 text-[10px] font-mono font-bold">
-                          #{idx + 1}
+                        <span
+                          className={`px-2 py-0.5 rounded-full backdrop-blur-md border text-[10px] font-mono font-bold ${
+                            showLiveStanding && idx === 0
+                              ? 'bg-amber-500/90 border-amber-300 text-black'
+                              : showLiveStanding && idx === 1
+                              ? 'bg-zinc-200/90 border-white text-black'
+                              : showLiveStanding && idx === 2
+                              ? 'bg-amber-700/90 border-amber-400/50 text-amber-100'
+                              : 'bg-black/70 border-white/15 text-zinc-200'
+                          }`}
+                        >
+                          {showLiveStanding && idx === 0
+                            ? '🥇 #1'
+                            : showLiveStanding && idx === 1
+                            ? '🥈 #2'
+                            : showLiveStanding && idx === 2
+                            ? '🥉 #3'
+                            : `#${idx + 1}`}
                         </span>
                         {isWinner && (
                           <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-black shadow-md">
