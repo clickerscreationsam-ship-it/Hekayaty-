@@ -68,11 +68,52 @@ type AdminTab =
 type ContentSubTab = 'comics' | 'stories' | 'series' | 'classification';
 type OperationsSubTab = 'financials' | 'users' | 'applications' | 'commerce' | 'audit';
 
+function toDateTimeLocalValue(val?: string | null, isEnd = false): string {
+  if (!val) return '';
+  const trimmed = String(val).trim();
+  if (!trimmed) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return `${trimmed}T${isEnd ? '23:59' : '00:00'}`;
+  }
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fromDateTimeLocalToIso(val?: string | null): string {
+  if (!val) return '';
+  const trimmed = String(val).trim();
+  if (!trimmed) return '';
+  const d = new Date(trimmed);
+  return Number.isNaN(d.getTime()) ? trimmed : d.toISOString();
+}
+
+const ROLE_AR_LABELS: Record<string, string> = {
+  admin: 'مدير',
+  writer: 'كاتب/مبدع',
+  publishing_house: 'دار نشر',
+  reader: 'قارئ',
+};
+
+type NomineeDraft = {
+  id?: string;
+  name: string;
+  description?: string;
+  userId?: string | null;
+  userEmail?: string | null;
+  userDisplayName?: string | null;
+  avatarUrl?: string | null;
+  image?: string | null;
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // EVENTS MANAGEMENT PANEL (self-contained component to avoid bloating Dashboard)
 // ─────────────────────────────────────────────────────────────────────────────
 function EventsMgmtPanel({ toast }: { toast: any }) {
   const [events, setEvents] = React.useState<any[]>([]);
+  const [platformUsers, setPlatformUsers] = React.useState<any[]>([]);
+  const [nomineeUserSearch, setNomineeUserSearch] = React.useState<Record<number, string>>({});
   const [activities, setActivities] = React.useState<{ votingRounds: any[]; competitions: any[]; awards: any[] }>({
     votingRounds: [],
     competitions: [],
@@ -137,12 +178,32 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
     submission_deadline: '',
   });
 
-  const [votingForm, setVotingForm] = React.useState({
-    title_ar: '', nominees: [{ name: '', description: '' }], visibility: 'live',
+  const [votingForm, setVotingForm] = React.useState<{
+    title_ar: string;
+    competition_id: string;
+    competition_name: string;
+    nominees: NomineeDraft[];
+    visibility: string;
+  }>({
+    title_ar: '',
+    competition_id: '',
+    competition_name: '',
+    nominees: [{ name: '', description: '' }],
+    visibility: 'live',
   });
-  const [editVotingForm, setEditVotingForm] = React.useState({
+  const [editVotingForm, setEditVotingForm] = React.useState<{
+    title_ar: string;
+    title_en: string;
+    competition_id: string;
+    competition_name: string;
+    status: string;
+    visibility: string;
+    nominees: NomineeDraft[];
+  }>({
     title_ar: '',
     title_en: '',
+    competition_id: '',
+    competition_name: '',
     status: 'open',
     visibility: 'live',
     nominees: [{ name: '', description: '' }],
@@ -158,10 +219,12 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
     Promise.all([
       api.adminListEvents(),
       api.adminGetEventActivities(),
+      api.getAdminUsers().catch(() => []),
     ])
-      .then(([evs, acts]) => {
+      .then(([evs, acts, users]) => {
         setEvents(evs || []);
         setActivities(acts || { votingRounds: [], competitions: [], awards: [] });
+        setPlatformUsers(Array.isArray(users) ? users : []);
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -175,7 +238,11 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await api.adminCreateEvent(eventForm);
+      await api.adminCreateEvent({
+        ...eventForm,
+        start_date: fromDateTimeLocalToIso(eventForm.start_date),
+        end_date: fromDateTimeLocalToIso(eventForm.end_date),
+      });
       toast({ title: '✅ تم إنشاء ونشر الكرنفال/الفعالية بنجاح!' });
       setShowCreateEvent(false);
       setEventForm(defaultEventForm);
@@ -196,8 +263,8 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
       status: ev.status || 'active',
       theme: ev.theme || '',
       theme_color: ev.theme_color || '#C5A15B',
-      start_date: ev.start_date ? ev.start_date.split('T')[0] : '',
-      end_date: ev.end_date ? ev.end_date.split('T')[0] : '',
+      start_date: toDateTimeLocalValue(ev.start_date, false),
+      end_date: toDateTimeLocalValue(ev.end_date, true),
       location: ev.location || 'منصة حكاياتي الرقمية',
       is_online: ev.is_online !== false,
       image_url: ev.image_url || '',
@@ -217,7 +284,11 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
     if (!editingEvent) return;
     setSubmitting(true);
     try {
-      await api.adminUpdateEvent(editingEvent.id || editingEvent.slug, eventForm);
+      await api.adminUpdateEvent(editingEvent.id || editingEvent.slug, {
+        ...eventForm,
+        start_date: fromDateTimeLocalToIso(eventForm.start_date),
+        end_date: fromDateTimeLocalToIso(eventForm.end_date),
+      });
       toast({ title: '✅ تم تعديل بيانات الكرنفال بنجاح!' });
       setShowEditEvent(false);
       setEditingEvent(null);
@@ -311,7 +382,14 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
       await api.adminCreateVotingRound(selectedEventId, { ...votingForm, nominees: validNominees });
       toast({ title: '✅ تم فتح جولة التصويت!' });
       setShowCreateVoting(false);
-      setVotingForm({ title_ar: '', nominees: [{ name: '', description: '' }], visibility: 'live' });
+      setVotingForm({
+        title_ar: '',
+        competition_id: '',
+        competition_name: '',
+        nominees: [{ name: '', description: '' }],
+        visibility: 'live',
+      });
+      setNomineeUserSearch({});
       refreshAll();
     } catch (err: any) {
       toast({ title: err.message || 'خطأ', variant: 'destructive' });
@@ -321,21 +399,33 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
   const handleOpenEditVoting = (round: any) => {
     setEditingVotingRound(round);
     const rawNominees = round.nominees || round.metadata?.nominees || [];
-    const noms = Array.isArray(rawNominees)
+    const noms: NomineeDraft[] = Array.isArray(rawNominees)
       ? rawNominees.map((n: any) =>
           typeof n === 'string'
             ? { name: n, description: '' }
-            : { name: n.name || n.title || '', description: n.description || '' }
+            : {
+                id: n.id,
+                name: n.name || n.title || '',
+                description: n.description || '',
+                userId: n.userId || null,
+                userEmail: n.userEmail || null,
+                userDisplayName: n.userDisplayName || null,
+                avatarUrl: n.avatarUrl || n.image || null,
+                image: n.image || n.avatarUrl || null,
+              }
         )
       : [{ name: '', description: '' }];
 
     setEditVotingForm({
       title_ar: round.title_ar || round.metadata?.title_ar || '',
       title_en: round.title_en || round.metadata?.title_en || '',
+      competition_id: round.competition_id || round.metadata?.competition_id || '',
+      competition_name: round.competition_name || round.metadata?.competition_name || '',
       status: round.status || round.metadata?.status || 'open',
       visibility: round.visibility || round.metadata?.visibility || 'live',
       nominees: noms.length > 0 ? noms : [{ name: '', description: '' }],
     });
+    setNomineeUserSearch({});
     setShowEditVoting(true);
   };
 
@@ -395,6 +485,170 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
   const labelCls = 'block text-zinc-300 text-sm mb-1.5 font-semibold';
   const modalCls = 'fixed inset-0 z-[9999] bg-black/85 backdrop-blur-md overflow-y-auto p-4 flex items-center justify-center';
   const modalBoxCls = 'bg-[#141E2E] border border-zinc-700/80 rounded-2xl max-w-2xl w-full shadow-[0_25px_80px_rgba(0,0,0,0.9)] flex flex-col max-h-[90vh] overflow-hidden my-auto';
+
+  const renderNomineeRowEditor = (
+    nominee: NomineeDraft,
+    index: number,
+    nominees: NomineeDraft[],
+    onUpdateNominees: (next: NomineeDraft[]) => void
+  ) => {
+    const usedByOtherRows = new Set(
+      nominees
+        .filter((_, j) => j !== index)
+        .map((other) => other.userId)
+        .filter(Boolean)
+    );
+    const availableUsers = platformUsers.filter((u) => !usedByOtherRows.has(u.id));
+    const query = (nomineeUserSearch[index] || '').trim().toLowerCase();
+    const filteredUsers = query
+      ? availableUsers.filter(
+          (u) =>
+            String(u.displayName || '').toLowerCase().includes(query) ||
+            String(u.email || '').toLowerCase().includes(query) ||
+            String(u.role || '').toLowerCase().includes(query)
+        )
+      : availableUsers;
+
+    return (
+      <div
+        key={index}
+        className="p-3.5 bg-[#0B1320] rounded-xl border border-zinc-800 space-y-2.5 hover:border-purple-500/40 transition-all"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-purple-300">المرشح / الخيار {index + 1}</span>
+            {nominee.userId && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold">
+                <span>👤</span>
+                <span>حساب مرتبط: {nominee.userDisplayName || nominee.name}</span>
+                {nominee.userEmail && (
+                  <span className="text-emerald-200/75 font-mono text-[10px]">({nominee.userEmail})</span>
+                )}
+              </span>
+            )}
+          </div>
+          {nominees.length > 1 && (
+            <button
+              type="button"
+              onClick={() => onUpdateNominees(nominees.filter((_, j) => j !== index))}
+              className="text-red-400 hover:text-red-300 text-xs px-2.5 py-1 rounded-lg bg-red-900/20 shrink-0"
+            >
+              حذف
+            </button>
+          )}
+        </div>
+
+        {/* Account Picker from existing website accounts */}
+        <div className="p-2.5 rounded-xl bg-[#111B2E] border border-purple-500/20 space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[11px] font-bold text-zinc-300 flex items-center gap-1.5">
+              <span>👤 اختيار حساب من أعضاء المنصة (ليظهر الفوز في ملفه الشخصي تلقائياً)</span>
+            </span>
+            {nominee.userId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const copy = [...nominees];
+                  copy[index] = {
+                    ...copy[index],
+                    userId: null,
+                    userEmail: null,
+                    userDisplayName: null,
+                    avatarUrl: null,
+                    image: null,
+                  };
+                  onUpdateNominees(copy);
+                }}
+                className="text-[11px] text-amber-300 hover:underline font-semibold"
+              >
+                إلغاء ربط الحساب
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <input
+              type="text"
+              value={nomineeUserSearch[index] || ''}
+              onChange={(e) =>
+                setNomineeUserSearch((prev) => ({ ...prev, [index]: e.target.value }))
+              }
+              placeholder="ابحث بالاسم أو البريد..."
+              className="sm:col-span-5 bg-[#0B1320] border border-[#2B3B52] rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-purple-400"
+            />
+            <select
+              className="sm:col-span-7 bg-[#0B1320] border border-[#2B3B52] rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-purple-400"
+              value={nominee.userId || ''}
+              onChange={(e) => {
+                const chosenId = e.target.value;
+                const copy = [...nominees];
+                if (!chosenId) {
+                  copy[index] = {
+                    ...copy[index],
+                    userId: null,
+                    userEmail: null,
+                    userDisplayName: null,
+                    avatarUrl: null,
+                    image: null,
+                  };
+                  onUpdateNominees(copy);
+                  return;
+                }
+                const acc = platformUsers.find((u) => u.id === chosenId);
+                if (!acc) return;
+                const prevLinkedName = copy[index].userDisplayName || '';
+                const currentName = copy[index].name.trim();
+                const shouldAutofillName = !currentName || currentName === prevLinkedName;
+                copy[index] = {
+                  ...copy[index],
+                  userId: acc.id,
+                  userEmail: acc.email || null,
+                  userDisplayName: acc.displayName || acc.email,
+                  avatarUrl: acc.avatarUrl || null,
+                  image: acc.avatarUrl || copy[index].image || null,
+                  name: shouldAutofillName
+                    ? acc.displayName || acc.email || ''
+                    : copy[index].name,
+                };
+                onUpdateNominees(copy);
+              }}
+            >
+              <option value="">— مرشح مخصص (بدون ربط بحساب) —</option>
+              {filteredUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {(u.displayName || 'مستخدم') +
+                    (u.email ? ` (${u.email})` : '') +
+                    (u.role ? ` — ${ROLE_AR_LABELS[u.role] || u.role}` : '')}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <input
+          required
+          className={inputCls}
+          value={nominee.name}
+          onChange={(e) => {
+            const copy = [...nominees];
+            copy[index] = { ...copy[index], name: e.target.value };
+            onUpdateNominees(copy);
+          }}
+          placeholder={`اسم المرشح ${index + 1} الظاهر في التصويت`}
+        />
+        <input
+          className={inputCls + ' text-xs'}
+          value={nominee.description || ''}
+          onChange={(e) => {
+            const copy = [...nominees];
+            copy[index] = { ...copy[index], description: e.target.value };
+            onUpdateNominees(copy);
+          }}
+          placeholder="وصف قصير أو نبذة عن المرشح / العمل (اختياري)"
+        />
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-8 font-arabic" dir="rtl">
@@ -693,12 +947,18 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                         <div className="flex flex-wrap gap-1.5">
                           {noms.slice(0, 6).map((nom: any, ni: number) => {
                             const name = typeof nom === 'string' ? nom : nom.name || nom.title || 'مرشح';
+                            const isLinked = typeof nom === 'object' && !!nom.userId;
                             return (
                               <span
                                 key={ni}
-                                className="px-2.5 py-1 rounded-lg bg-purple-950/50 border border-purple-500/30 text-purple-200 text-xs font-semibold"
+                                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+                                  isLinked
+                                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+                                    : 'bg-purple-950/50 border-purple-500/30 text-purple-200'
+                                }`}
                               >
-                                {name}
+                                {isLinked && <span title="مرتبط بحساب على المنصة">👤</span>}
+                                <span>{name}</span>
                               </span>
                             );
                           })}
@@ -994,12 +1254,12 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                 </div>
 
                 <div>
-                  <label className={labelCls}>تاريخ الانطلاق (البداية)</label>
-                  <input type="date" className={inputCls} value={eventForm.start_date} onChange={e => setEventForm(f => ({ ...f, start_date: e.target.value }))} dir="ltr" />
+                  <label className={labelCls}>تاريخ ووقت الانطلاق (البداية)</label>
+                  <input type="datetime-local" className={inputCls} value={eventForm.start_date} onChange={e => setEventForm(f => ({ ...f, start_date: e.target.value }))} dir="ltr" />
                 </div>
                 <div>
-                  <label className={labelCls}>تاريخ الختام (النهاية)</label>
-                  <input type="date" className={inputCls} value={eventForm.end_date} onChange={e => setEventForm(f => ({ ...f, end_date: e.target.value }))} dir="ltr" />
+                  <label className={labelCls}>تاريخ ووقت الختام (النهاية)</label>
+                  <input type="datetime-local" className={inputCls} value={eventForm.end_date} onChange={e => setEventForm(f => ({ ...f, end_date: e.target.value }))} dir="ltr" />
                 </div>
 
                 <div>
@@ -1129,12 +1389,12 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                 </div>
 
                 <div>
-                  <label className={labelCls}>تاريخ الانطلاق</label>
-                  <input type="date" className={inputCls} value={eventForm.start_date} onChange={e => setEventForm(f => ({ ...f, start_date: e.target.value }))} dir="ltr" />
+                  <label className={labelCls}>تاريخ ووقت الانطلاق</label>
+                  <input type="datetime-local" className={inputCls} value={eventForm.start_date} onChange={e => setEventForm(f => ({ ...f, start_date: e.target.value }))} dir="ltr" />
                 </div>
                 <div>
-                  <label className={labelCls}>تاريخ الختام</label>
-                  <input type="date" className={inputCls} value={eventForm.end_date} onChange={e => setEventForm(f => ({ ...f, end_date: e.target.value }))} dir="ltr" />
+                  <label className={labelCls}>تاريخ ووقت الختام</label>
+                  <input type="datetime-local" className={inputCls} value={eventForm.end_date} onChange={e => setEventForm(f => ({ ...f, end_date: e.target.value }))} dir="ltr" />
                 </div>
 
                 <div>
@@ -1351,14 +1611,51 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
             </div>
             <form onSubmit={handleCreateVoting} className="overflow-y-auto">
               <div className="p-6 space-y-4">
-                <div><label className={labelCls}>الفعالية المرتبطة *</label>
+                <div>
+                  <label className={labelCls}>الفعالية المرتبطة *</label>
                   <select className={inputCls} value={selectedEventId} onChange={e => setSelectedEventId(e.target.value)}>
                     <option value="">— اختر الفعالية —</option>
                     {events.map(ev => <option key={ev.id} value={ev.id}>{ev.title_ar}</option>)}
                   </select>
                 </div>
-                <div><label className={labelCls}>عنوان جولة التصويت بالعربية *</label><input required className={inputCls} value={votingForm.title_ar} onChange={e => setVotingForm(f => ({ ...f, title_ar: e.target.value }))} placeholder="مثال: جائزة أفضل دار نشر 2026" /></div>
-                
+
+                <div>
+                  <label className={labelCls}>المسابقة المرتبطة (اختياري — تظهر مع الفوز في الملف الشخصي)</label>
+                  <select
+                    className={inputCls}
+                    value={votingForm.competition_id}
+                    onChange={(e) => {
+                      const cId = e.target.value;
+                      const comp = activities.competitions.find((c) => (c.id || c.compId) === cId);
+                      setVotingForm((f) => ({
+                        ...f,
+                        competition_id: cId,
+                        competition_name: comp ? comp.name_ar || comp.title_ar || '' : '',
+                      }));
+                    }}
+                  >
+                    <option value="">— استخدام عنوان جولة التصويت كاسم المسابقة —</option>
+                    {activities.competitions
+                      .filter((c) => !selectedEventId || c.eventId === selectedEventId)
+                      .map((c) => (
+                        <option key={c.id || c.compId} value={c.id || c.compId}>
+                          {c.name_ar || c.title_ar}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className={labelCls}>عنوان جولة التصويت بالعربية *</label>
+                  <input
+                    required
+                    className={inputCls}
+                    value={votingForm.title_ar}
+                    onChange={e => setVotingForm(f => ({ ...f, title_ar: e.target.value }))}
+                    placeholder="مثال: جائزة أفضل دار نشر 2026"
+                  />
+                </div>
+
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <label className={labelCls}>المرشحون والخيارات المتاحة ({votingForm.nominees.length})</label>
@@ -1370,30 +1667,13 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                       <span>+ إضافة مرشح</span>
                     </button>
                   </div>
-                  {votingForm.nominees.map((n, i) => (
-                    <div key={i} className="flex gap-2">
-                      <input
-                        required
-                        className={inputCls + ' flex-1'}
-                        value={n.name}
-                        onChange={e => {
-                          const noms = [...votingForm.nominees];
-                          noms[i] = { ...noms[i], name: e.target.value };
-                          setVotingForm(f => ({ ...f, nominees: noms }));
-                        }}
-                        placeholder={`اسم المرشح ${i + 1}`}
-                      />
-                      {votingForm.nominees.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => setVotingForm(f => ({ ...f, nominees: f.nominees.filter((_, j) => j !== i) }))}
-                          className="text-red-400 hover:text-red-300 text-sm px-3 bg-red-900/20 rounded-xl"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                  <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                    {votingForm.nominees.map((n, i) =>
+                      renderNomineeRowEditor(n, i, votingForm.nominees, (next) =>
+                        setVotingForm((f) => ({ ...f, nominees: next }))
+                      )
+                    )}
+                  </div>
                 </div>
               </div>
               <div className="px-6 py-4 border-t border-zinc-800 bg-[#162235] flex items-center justify-end gap-3 shrink-0">
@@ -1459,6 +1739,34 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                       <option value="hidden_until_close">مخفي حتى إغلاق التصويت (Hidden Until Close)</option>
                     </select>
                   </div>
+                  <div className="sm:col-span-2">
+                    <label className={labelCls}>المسابقة المرتبطة (اختياري)</label>
+                    <select
+                      className={inputCls}
+                      value={editVotingForm.competition_id}
+                      onChange={(e) => {
+                        const cId = e.target.value;
+                        const comp = activities.competitions.find((c) => (c.id || c.compId) === cId);
+                        setEditVotingForm((f) => ({
+                          ...f,
+                          competition_id: cId,
+                          competition_name: comp ? comp.name_ar || comp.title_ar || '' : '',
+                        }));
+                      }}
+                    >
+                      <option value="">— استخدام عنوان جولة التصويت كاسم المسابقة —</option>
+                      {activities.competitions
+                        .filter(
+                          (c) =>
+                            !editingVotingRound?.eventId || c.eventId === editingVotingRound.eventId
+                        )
+                        .map((c) => (
+                          <option key={c.id || c.compId} value={c.id || c.compId}>
+                            {c.name_ar || c.title_ar}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                 </div>
 
                 {/* Nominees & Options Editor */}
@@ -1469,7 +1777,7 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                         المرشحون والخيارات المتاحة ({editVotingForm.nominees.length})
                       </label>
                       <p className="text-[11px] text-zinc-400">
-                        يمكنك تعديل أسماء الخيارات القائمة أو إضافة خيارات جديدة بالأسفل.
+                        يمكنك تعديل الخيارات أو ربطها بحسابات أعضاء المنصة أو إضافة خيارات جديدة.
                       </p>
                     </div>
                     <button
@@ -1486,52 +1794,12 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                     </button>
                   </div>
 
-                  <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                    {editVotingForm.nominees.map((n, i) => (
-                      <div
-                        key={i}
-                        className="p-3 bg-[#0B1320] rounded-xl border border-zinc-800 space-y-2 hover:border-purple-500/30 transition-all"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-purple-300">الخيار {i + 1}</span>
-                          {editVotingForm.nominees.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditVotingForm(f => ({
-                                  ...f,
-                                  nominees: f.nominees.filter((_, j) => j !== i),
-                                }))
-                              }
-                              className="text-red-400 hover:text-red-300 text-xs px-2 py-0.5 rounded bg-red-900/20"
-                            >
-                              حذف الخيار
-                            </button>
-                          )}
-                        </div>
-                        <input
-                          required
-                          className={inputCls}
-                          value={n.name}
-                          onChange={e => {
-                            const copy = [...editVotingForm.nominees];
-                            copy[i] = { ...copy[i], name: e.target.value };
-                            setEditVotingForm(f => ({ ...f, nominees: copy }));
-                          }}
-                          placeholder="اسم المرشح أو الخيار (مثال: دار زحمة كتاب)"
-                        />
-                        <input
-                          className={inputCls + ' text-xs'}
-                          value={n.description || ''}
-                          onChange={e => {
-                            const copy = [...editVotingForm.nominees];
-                            copy[i] = { ...copy[i], description: e.target.value };
-                            setEditVotingForm(f => ({ ...f, nominees: copy }));
-                          }}
-                          placeholder="الوصف الترويجي أو نبذة عن هذا الخيار (اختياري)"
-                        />
-                      </div>
-                    ))}
+                  <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                    {editVotingForm.nominees.map((n, i) =>
+                      renderNomineeRowEditor(n, i, editVotingForm.nominees, (next) =>
+                        setEditVotingForm((f) => ({ ...f, nominees: next }))
+                      )
+                    )}
                   </div>
                 </div>
               </div>

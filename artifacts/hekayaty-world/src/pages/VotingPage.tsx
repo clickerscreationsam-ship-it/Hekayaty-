@@ -117,8 +117,33 @@ export default function VotingPage() {
   const title = round?.title_ar || round?.metadata?.title_ar || 'جولة التصويت';
   const titleEn = round?.title_en || round?.metadata?.title_en || '';
   const status = round?.status || round?.metadata?.status || 'open';
-  const isOpen = status === 'open';
+  const eventFinished = Boolean(round?.eventFinished);
+  const isOpen = status === 'open' && !eventFinished;
   const nominees: any[] = round?.nominees || round?.metadata?.nominees || [];
+  const winners: any[] = Array.isArray(round?.winners) ? round.winners : [];
+
+  const getNomineeId = (n: any) => String(n.id || n.name || n.title || '').trim();
+  const getNomineeName = (n: any) => String(n.name || n.title || n.userDisplayName || n.id || 'مرشح').trim();
+  const resolveNomineeName = (optId?: string | null) => {
+    if (!optId) return '';
+    const match = nominees.find(
+      (n) =>
+        String(n.id || '').trim() === optId ||
+        String(n.name || '').trim() === optId ||
+        String(n.title || '').trim() === optId
+    );
+    return match ? getNomineeName(match) : optId;
+  };
+  const getNomineeVotes = (n: any, tallyMap: Record<string, number>) => {
+    const keys = Array.from(
+      new Set(
+        [n.id, n.name, n.title, n.userId]
+          .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+          .map((v) => String(v).trim())
+      )
+    );
+    return keys.reduce((acc, k) => acc + (tallyMap[k] || 0), 0);
+  };
 
   // Live tally: optimistically adjust when user just voted/changed
   const totalVotes = (() => {
@@ -143,8 +168,7 @@ export default function VotingPage() {
     }
   }
 
-  const getNomineeId = (n: any) => String(n.id || n.name || n.title || '').trim();
-  const getNomineeName = (n: any) => String(n.name || n.title || n.id || 'مرشح').trim();
+  // Optimistic tally helper preserves name resolution above
 
   // The card that is currently highlighted (selected to vote / already voted for)
   const highlightedCard = changeMode ? selected : (voted ? userVotedOption : selected);
@@ -203,7 +227,7 @@ export default function VotingPage() {
       toast({
         title: isChange ? '✅ تم تعديل صوتك بنجاح!' : '✅ تم توثيق صوتك بنجاح!',
         description: isChange
-          ? `تم تغيير صوتك إلى "${selected}" وسُجِّل رسمياً في صندوق الاقتراع.`
+          ? `تم تغيير صوتك إلى "${resolveNomineeName(selected)}" وسُجِّل رسمياً في صندوق الاقتراع.`
           : 'صوتك محمي ومسجل في صندوق الاقتراع الرسمي لكرنفال حكاياتي.',
       });
     } catch (err: any) {
@@ -391,7 +415,7 @@ export default function VotingPage() {
                       : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
                   }`}>
                     <span>اختيارك المسجل الحالي:</span>
-                    <span className="text-white font-black text-sm">{userVotedOption}</span>
+                    <span className="text-white font-black text-sm">{resolveNomineeName(userVotedOption)}</span>
                   </div>
                 )}
 
@@ -432,7 +456,7 @@ export default function VotingPage() {
                 <div>
                   <p className="text-sm font-bold text-purple-300">وضع تعديل الصوت مفعَّل</p>
                   <p className="text-[11px] text-zinc-400">
-                    اختيارك الحالي: <span className="text-white font-bold">{userVotedOption}</span>
+                    اختيارك الحالي: <span className="text-white font-bold">{resolveNomineeName(userVotedOption)}</span>
                     &nbsp;— اضغط على مرشح مختلف لتغيير صوتك.
                   </p>
                 </div>
@@ -455,8 +479,37 @@ export default function VotingPage() {
           </div>
         )}
 
+        {/* Winners announcement once event time finishes */}
+        {eventFinished && winners.length > 0 && (
+          <div className="mb-8 p-6 rounded-3xl bg-gradient-to-br from-amber-500/15 via-[#181B2C] to-[#121625] border border-amber-500/45 shadow-xl space-y-3 text-center">
+            <span className="text-3xl block">🏆</span>
+            <h2 className="text-xl font-black text-[#E1C58B]">
+              النتائج النهائية بعد ختام الفعالية
+            </h2>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {winners.map((w: any, wi: number) => (
+                <div
+                  key={wi}
+                  className="px-4 py-2 rounded-2xl bg-black/50 border border-amber-500/35 text-sm font-bold text-white flex items-center gap-2"
+                >
+                  <span>🥇 {w.name}</span>
+                  <span className="text-xs text-amber-300 font-mono">({w.votes} صوت • {w.percentage}%)</span>
+                  {w.userId && (
+                    <Link
+                      href={`/profile/${w.userId}`}
+                      className="text-xs text-emerald-300 hover:underline mr-1"
+                    >
+                      الملف الشخصي ↗
+                    </Link>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Closed vote notice */}
-        {!isOpen && !voted && (
+        {!isOpen && !voted && !eventFinished && (
           <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-700/60 text-zinc-400 text-xs text-center space-y-1 mb-8">
             <span className="text-2xl block mb-1">⛔</span>
             <p className="font-bold text-zinc-300">انتهت مدة التصويت لهذه الجولة</p>
@@ -507,8 +560,10 @@ export default function VotingPage() {
                 // Can click?
                 const canClick = isOpen && (changeMode || !voted);
 
-                const candidateVotes = voteTally[nomId] || 0;
+                const candidateVotes = n.id && voteTally[n.id] !== undefined ? voteTally[n.id] : getNomineeVotes(n, voteTally);
                 const percentage = totalVotes > 0 ? Math.round((candidateVotes / totalVotes) * 100) : 0;
+                const isWinner = eventFinished && winners.some((w: any) => w.id === nomId || (n.userId && w.userId === n.userId));
+                const nomAvatar = n.image || n.avatarUrl;
 
                 return (
                   <motion.div
@@ -572,15 +627,15 @@ export default function VotingPage() {
 
                     <div className="flex items-center gap-4 mt-1">
                       {/* Avatar */}
-                      <div className={`w-14 h-14 rounded-2xl border flex items-center justify-center text-xl shrink-0 font-bold text-white shadow-inner ${
+                      <div className={`w-14 h-14 rounded-2xl border flex items-center justify-center text-xl shrink-0 font-bold text-white shadow-inner overflow-hidden ${
                         isCurrentVote && !changeMode
                           ? 'bg-gradient-to-br from-emerald-600/30 to-[#C5A15B]/30 border-emerald-500/30'
                           : isNewSelectionInChangeMode
                           ? 'bg-gradient-to-br from-blue-600/30 to-purple-600/30 border-blue-500/30'
                           : 'bg-gradient-to-br from-purple-600/30 to-[#C5A15B]/30 border-white/10'
                       }`}>
-                        {n.image ? (
-                          <img src={n.image} alt={nomName} className="w-full h-full object-cover rounded-2xl" />
+                        {nomAvatar ? (
+                          <img src={nomAvatar} alt={nomName} className="w-full h-full object-cover rounded-2xl" />
                         ) : (
                           <span>{idx + 1}</span>
                         )}
@@ -588,7 +643,23 @@ export default function VotingPage() {
 
                       {/* Info */}
                       <div className="flex-1 min-w-0">
-                        <h3 className="font-extrabold text-base text-white truncate">{nomName}</h3>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-extrabold text-base text-white truncate">{nomName}</h3>
+                          {isWinner && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/45 text-amber-300 text-[10px] font-black">
+                              🏆 الفائز
+                            </span>
+                          )}
+                          {n.userId && (
+                            <Link
+                              href={`/profile/${n.userId}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[#E1C58B] font-bold transition-colors"
+                            >
+                              👤 الملف الشخصي ↗
+                            </Link>
+                          )}
+                        </div>
 
                         {n.description && (
                           <p className="text-xs text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
@@ -638,7 +709,7 @@ export default function VotingPage() {
             <div className="text-center sm:text-right space-y-0.5">
               <p className="text-sm font-bold text-white">
                 {selected ? (
-                  <span>المرشح المختار: <strong className="text-purple-300">{selected}</strong></span>
+                  <span>المرشح المختار: <strong className="text-purple-300">{resolveNomineeName(selected)}</strong></span>
                 ) : (
                   <span className="text-zinc-400">اضغط على بطاقة المرشح لاختياره</span>
                 )}
@@ -679,9 +750,9 @@ export default function VotingPage() {
                 {selected && selected !== userVotedOption ? (
                   <span>
                     التغيير إلى:{' '}
-                    <strong className="text-blue-300">{selected}</strong>
+                    <strong className="text-blue-300">{resolveNomineeName(selected)}</strong>
                     <span className="text-zinc-500 font-normal text-xs mr-2">
-                      (بدلاً من: {userVotedOption})
+                      (بدلاً من: {resolveNomineeName(userVotedOption)})
                     </span>
                   </span>
                 ) : selected === userVotedOption ? (

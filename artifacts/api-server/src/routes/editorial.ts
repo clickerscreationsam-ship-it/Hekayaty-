@@ -173,7 +173,7 @@ router.get('/admin/users', requireRole('admin'), async (_req, res) => {
   try {
     const { data: profiles, error } = await supabaseAdmin
       .from('profiles')
-      .select('id, email, display_name, role, is_active, created_at, last_login_at')
+      .select('id, email, display_name, avatar_url, role, is_active, created_at, last_login_at')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -185,6 +185,7 @@ router.get('/admin/users', requireRole('admin'), async (_req, res) => {
         id: p.id,
         email: p.email,
         displayName: p.display_name,
+        avatarUrl: p.avatar_url || null,
         role: p.role,
         isActive: p.is_active,
         createdAt: p.created_at,

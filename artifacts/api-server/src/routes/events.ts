@@ -87,6 +87,217 @@ const DEFAULT_CARNIVALS = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// EVENT COMPLETION, NOMINEE NORMALIZATION & VOTING TALLY HELPERS
+// ---------------------------------------------------------------------------
+function parseEventEndTimestamp(endDate?: string | null): number | null {
+  if (!endDate || typeof endDate !== 'string') return null;
+  const trimmed = endDate.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const ts = new Date(`${trimmed}T23:59:59.999`).getTime();
+    return Number.isNaN(ts) ? null : ts;
+  }
+  const ts = new Date(trimmed).getTime();
+  return Number.isNaN(ts) ? null : ts;
+}
+
+function getEventFinishInfo(
+  event: any,
+  eventUpdateCreatedAt?: string | null
+): { finished: boolean; finishedAt: string | null } {
+  const endTs = parseEventEndTimestamp(event?.end_date);
+  const now = Date.now();
+  const timePassed = endTs !== null && endTs <= now;
+  const manuallyCompleted = event?.status === 'completed' || event?.status === 'archived';
+  const finished = timePassed || manuallyCompleted;
+
+  if (!finished) {
+    return { finished: false, finishedAt: null };
+  }
+
+  let finishedAt: string | null = null;
+  if (timePassed && endTs !== null) {
+    finishedAt = new Date(endTs).toISOString();
+  } else {
+    finishedAt =
+      event?.completedAt ||
+      event?.updatedAt ||
+      eventUpdateCreatedAt ||
+      new Date().toISOString();
+  }
+
+  return { finished: true, finishedAt };
+}
+
+function getNomineeKeys(nom: any): string[] {
+  if (!nom) return [];
+  if (typeof nom === 'string') return [nom.trim()].filter(Boolean);
+  return [nom.id, nom.name, nom.title, nom.userId]
+    .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+    .map((v) => String(v).trim());
+}
+
+function normalizeNominees(nominees: any[]): any[] {
+  if (!Array.isArray(nominees)) return [];
+  return nominees
+    .map((n, idx) => {
+      if (typeof n === 'string') {
+        const clean = n.trim();
+        return clean ? { id: clean, name: clean, description: '' } : null;
+      }
+      const name = String(n?.name || n?.title || n?.userDisplayName || '').trim();
+      if (!name) return null;
+      const stableId =
+        n?.id && String(n.id).trim()
+          ? String(n.id).trim()
+          : n?.userId
+          ? `nom-user-${String(n.userId).trim()}-${idx}`
+          : `nom-${Date.now()}-${idx}-${crypto.randomBytes(2).toString('hex')}`;
+      return {
+        ...n,
+        id: stableId,
+        name,
+        description: n?.description ? String(n.description).trim() : '',
+        ...(n?.userId
+          ? {
+              userId: String(n.userId).trim(),
+              userDisplayName: n.userDisplayName || name,
+              userEmail: n.userEmail || null,
+              avatarUrl: n.avatarUrl || n.image || null,
+              image: n.image || n.avatarUrl || null,
+            }
+          : {}),
+      };
+    })
+    .filter(Boolean);
+}
+
+function hasDuplicateNomineeUsers(nominees: any[]): boolean {
+  const seen = new Set<string>();
+  for (const n of nominees) {
+    if (n?.userId) {
+      const uid = String(n.userId).trim();
+      if (seen.has(uid)) return true;
+      seen.add(uid);
+    }
+  }
+  return false;
+}
+
+function tallyRoundVotes(roundMeta: any, roundVotes: any[]) {
+  const nominees = Array.isArray(roundMeta?.nominees) ? roundMeta.nominees : [];
+  const tally: Record<string, number> = {};
+  const uniqueVoters = new Set<string>();
+
+  roundVotes.forEach((v) => {
+    if (v.user_id) uniqueVoters.add(v.user_id);
+    const optId = v.metadata?.optionId ? String(v.metadata.optionId).trim() : '';
+    if (optId) {
+      tally[optId] = (tally[optId] || 0) + 1;
+    }
+  });
+
+  // Compute votes per nominee matching across id, name, title, or userId
+  const nomineeScores = nominees.map((nom: any) => {
+    const keys = Array.from(new Set(getNomineeKeys(nom)));
+    const primaryId = keys[0] || '';
+    let votes = 0;
+    for (const k of keys) {
+      votes += tally[k] || 0;
+    }
+    if (primaryId && tally[primaryId] === undefined) {
+      tally[primaryId] = votes;
+    }
+    return { nom, primaryId, votes };
+  });
+
+  const maxVotes: number = nomineeScores.reduce((mx: number, s: any) => Math.max(mx, s.votes), 0);
+  const winners =
+    maxVotes > 0
+      ? nomineeScores
+          .filter((s: any) => s.votes === maxVotes)
+          .map((s: any) => ({
+            id: s.primaryId,
+            name: typeof s.nom === 'string' ? s.nom : s.nom?.name || s.nom?.title || s.primaryId,
+            userId: typeof s.nom === 'object' ? s.nom?.userId || null : null,
+            userDisplayName: typeof s.nom === 'object' ? s.nom?.userDisplayName || null : null,
+            avatarUrl: typeof s.nom === 'object' ? s.nom?.avatarUrl || s.nom?.image || null : null,
+            votes: s.votes,
+            percentage:
+              roundVotes.length > 0 ? Math.round((s.votes / roundVotes.length) * 100) : 0,
+          }))
+      : [];
+
+  return {
+    tally,
+    totalVotes: roundVotes.length,
+    uniqueVoters: uniqueVoters.size,
+    maxVotes,
+    winners,
+  };
+}
+
+async function resolveAllEventsMap() {
+  const [{ data: dbEvents }, { data: eventLogs }] = await Promise.all([
+    supabaseAdmin.from('events').select('*').order('created_at', { ascending: false }),
+    supabaseAdmin
+      .from('audit_logs')
+      .select('*')
+      .eq('resource_type', 'event')
+      .order('created_at', { ascending: false }),
+  ]);
+
+  const deletedIds = new Set<string>();
+  const updatedMap = new Map<string, { meta: any; createdAt: string }>();
+
+  (eventLogs || []).forEach((l) => {
+    if (l.action === 'delete_event') {
+      deletedIds.add(l.resource_id);
+    } else if (!updatedMap.has(l.resource_id)) {
+      updatedMap.set(l.resource_id, { meta: l.metadata || {}, createdAt: l.created_at });
+    }
+  });
+
+  const combined: any[] = [];
+  (dbEvents || []).forEach((item) => {
+    if (deletedIds.has(item.id)) return;
+    const upd = updatedMap.get(item.id);
+    const merged = {
+      ...item,
+      ...(upd?.meta || {}),
+      id: item.id,
+      slug: upd?.meta?.slug || item.slug || item.id,
+      title_ar: item.title_ar || upd?.meta?.title_ar,
+    };
+    const finishInfo = getEventFinishInfo(merged, upd?.createdAt);
+    combined.push({
+      ...merged,
+      isFinished: finishInfo.finished,
+      finishedAt: finishInfo.finishedAt,
+    });
+  });
+
+  DEFAULT_CARNIVALS.forEach((def) => {
+    if (deletedIds.has(def.id) || deletedIds.has(def.slug)) return;
+    if (!combined.some((c) => c.id === def.id || c.slug === def.slug)) {
+      const upd = updatedMap.get(def.id) || updatedMap.get(def.slug);
+      const merged = {
+        ...def,
+        ...(upd?.meta || {}),
+      };
+      const finishInfo = getEventFinishInfo(merged, upd?.createdAt);
+      combined.push({
+        ...merged,
+        isFinished: finishInfo.finished,
+        finishedAt: finishInfo.finishedAt,
+      });
+    }
+  });
+
+  return combined;
+}
+
 // Helper to load event details with all related sub-entities from DB & audit_logs
 async function getEventHydrated(idOrSlug: string) {
   // Query core event
@@ -132,7 +343,10 @@ async function getEventHydrated(idOrSlug: string) {
 
   // Check if event has updated metadata stored in audit_logs
   const eventUpdateLog = allLogs.find(
-    (l) => l.resource_type === 'event' && (l.resource_id === eventId || l.metadata?.slug === eventId || l.metadata?.id === eventId)
+    (l) =>
+      l.resource_type === 'event' &&
+      l.action !== 'delete_event' &&
+      (l.resource_id === eventId || l.metadata?.slug === eventId || l.metadata?.id === eventId)
   );
 
   if (eventUpdateLog?.metadata) {
@@ -144,42 +358,61 @@ async function getEventHydrated(idOrSlug: string) {
     };
   }
 
+  const finishInfo = getEventFinishInfo(event, eventUpdateLog?.created_at);
+
   // Filter competitions
   const competitions = allLogs
     .filter((l) => l.resource_type === 'competition' && (l.metadata?.eventId === eventId || l.resource_id.startsWith(eventId)))
     .map((l) => ({ id: l.resource_id, ...l.metadata, createdAt: l.created_at }));
+
+  const compNameById = new Map<string, string>();
+  competitions.forEach((c: any) => {
+    if (c.id) compNameById.set(c.id, c.name_ar || c.title_ar || '');
+  });
 
   // Filter voting rounds
   const votingRounds = allLogs
     .filter((l) => l.resource_type === 'voting_round' && (l.metadata?.eventId === eventId || l.resource_id.startsWith(eventId)))
     .map((l) => {
       const roundId = l.resource_id;
-      // Count votes for this round
       const roundVotes = allLogs.filter(
         (v) => v.resource_type === 'vote' && (v.resource_id === roundId || v.metadata?.roundId === roundId)
       );
 
-      // Tally votes per nominee / option
-      const tally: Record<string, number> = {};
-      const uniqueVoters = new Set<string>();
-
-      roundVotes.forEach((v) => {
-        if (v.user_id) uniqueVoters.add(v.user_id);
-        const optId = v.metadata?.optionId;
-        if (optId) {
-          tally[optId] = (tally[optId] || 0) + 1;
-        }
-      });
+      const { tally, totalVotes, uniqueVoters, winners } = tallyRoundVotes(l.metadata, roundVotes);
+      const linkedCompName =
+        (l.metadata?.competition_id && compNameById.get(l.metadata.competition_id)) ||
+        l.metadata?.competition_name ||
+        l.metadata?.title_ar;
 
       return {
         id: roundId,
         ...l.metadata,
-        totalVotes: roundVotes.length,
-        uniqueVoters: uniqueVoters.size,
+        competitionName: linkedCompName,
+        totalVotes,
+        uniqueVoters,
         voteTally: tally,
+        eventFinished: finishInfo.finished,
+        eventFinishedAt: finishInfo.finishedAt,
+        winners: finishInfo.finished ? winners : [],
         createdAt: l.created_at,
       };
     });
+
+  const votingWinners = finishInfo.finished
+    ? votingRounds.flatMap((vr: any) =>
+        (vr.winners || []).map((w: any) => ({
+          ...w,
+          roundId: vr.id,
+          votingTitle: vr.title_ar,
+          competitionName: vr.competitionName || vr.title_ar,
+          carnivalName: event.title_ar,
+          eventId,
+          eventSlug: event.slug || eventId,
+          wonAt: finishInfo.finishedAt,
+        }))
+      )
+    : [];
 
   // Filter submissions
   const submissions = allLogs
@@ -203,8 +436,11 @@ async function getEventHydrated(idOrSlug: string) {
 
   return {
     ...event,
+    isFinished: finishInfo.finished,
+    finishedAt: finishInfo.finishedAt,
     competitions,
     votingRounds,
+    votingWinners,
     submissions,
     announcements,
     awards,
@@ -215,6 +451,103 @@ async function getEventHydrated(idOrSlug: string) {
 // ---------------------------------------------------------------------------
 // 1. PUBLIC ENDPOINTS
 // ---------------------------------------------------------------------------
+
+// GET /api/events/users/:userId/voting-wins — Verified Voting Wins (ONLY after event time finishes)
+eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const [{ data: profile }, allEvents, { data: logs }] = await Promise.all([
+      supabaseAdmin
+        .from('profiles')
+        .select('id, display_name, role, avatar_url, bio')
+        .eq('id', userId)
+        .maybeSingle(),
+      resolveAllEventsMap(),
+      supabaseAdmin
+        .from('audit_logs')
+        .select('*')
+        .in('resource_type', ['voting_round', 'competition', 'vote'])
+        .order('created_at', { ascending: false }),
+    ]);
+
+    const allLogs = logs || [];
+    const compNameMap = new Map<string, string>();
+    allLogs
+      .filter((l) => l.resource_type === 'competition')
+      .forEach((l) => {
+        compNameMap.set(l.resource_id, l.metadata?.name_ar || l.metadata?.title_ar || '');
+      });
+
+    const eventById = new Map<string, any>();
+    allEvents.forEach((ev) => {
+      if (ev.id) eventById.set(ev.id, ev);
+      if (ev.slug) eventById.set(ev.slug, ev);
+    });
+
+    const roundLogs = allLogs.filter((l) => l.resource_type === 'voting_round');
+    const voteLogs = allLogs.filter((l) => l.resource_type === 'vote');
+
+    const wins: any[] = [];
+
+    for (const rLog of roundLogs) {
+      const roundMeta = rLog.metadata || {};
+      const evId = roundMeta.eventId;
+      const parentEvent = evId ? eventById.get(evId) : null;
+
+      // ONLY reveal wins on profile AFTER the event/carnival time finishes
+      if (!parentEvent || !parentEvent.isFinished) {
+        continue;
+      }
+
+      const roundId = rLog.resource_id;
+      const roundVotes = voteLogs.filter(
+        (v) => v.resource_id === roundId || v.metadata?.roundId === roundId
+      );
+
+      const { totalVotes, winners } = tallyRoundVotes(roundMeta, roundVotes);
+      const userWin = winners.find((w: any) => w.userId === userId);
+      if (!userWin) continue;
+
+      const linkedCompName =
+        (roundMeta.competition_id && compNameMap.get(roundMeta.competition_id)) ||
+        roundMeta.competition_name ||
+        roundMeta.title_ar;
+
+      wins.push({
+        roundId,
+        eventId: parentEvent.id,
+        eventSlug: parentEvent.slug || parentEvent.id,
+        carnivalName: parentEvent.title_ar || 'كرنفال حكاياتي',
+        competitionName: linkedCompName || roundMeta.title_ar || 'مسابقة تصويت حكاياتي',
+        votingTitle: roundMeta.title_ar || 'جولة تصويت',
+        nomineeName: userWin.name,
+        votesCount: userWin.votes,
+        totalVotes,
+        percentage: userWin.percentage,
+        wonAt: parentEvent.finishedAt || parentEvent.end_date || rLog.created_at,
+        eventEndDate: parentEvent.end_date || null,
+      });
+    }
+
+    wins.sort((a, b) => new Date(b.wonAt).getTime() - new Date(a.wonAt).getTime());
+
+    return res.json({
+      user: profile
+        ? {
+            id: profile.id,
+            displayName: profile.display_name,
+            role: profile.role,
+            avatarUrl: profile.avatar_url || null,
+            bio: profile.bio || null,
+          }
+        : null,
+      wins,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر استرجاع نتائج الفوز' });
+  }
+});
 
 // GET /api/events/awards/verify/:certId — Public Certificate Verification (must be before /:slug)
 eventsRouter.get('/awards/verify/:certId', async (req, res) => {
@@ -283,41 +616,74 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
       .eq('resource_id', roundId);
 
     const roundVotes = voteLogs || [];
-    const tally: Record<string, number> = {};
-    const uniqueVoters = new Set<string>();
+    const { tally, totalVotes, uniqueVoters, winners } = tallyRoundVotes(
+      roundLog.metadata,
+      roundVotes
+    );
 
-    roundVotes.forEach((v) => {
-      if (v.user_id) uniqueVoters.add(v.user_id);
-      const optId = v.metadata?.optionId;
-      if (optId) {
-        tally[optId] = (tally[optId] || 0) + 1;
+    // Resolve parent event & competition name
+    const allEvents = await resolveAllEventsMap();
+    const evId = roundLog.metadata?.eventId;
+    const parentEvent = evId
+      ? allEvents.find((e) => e.id === evId || e.slug === evId)
+      : null;
+
+    let competitionName =
+      roundLog.metadata?.competition_name || roundLog.metadata?.title_ar || '';
+    if (roundLog.metadata?.competition_id) {
+      const { data: compRows } = await supabaseAdmin
+        .from('audit_logs')
+        .select('metadata')
+        .eq('resource_type', 'competition')
+        .eq('resource_id', roundLog.metadata.competition_id)
+        .limit(1);
+      const compMeta = compRows?.[0]?.metadata;
+      if (compMeta?.name_ar || compMeta?.title_ar) {
+        competitionName = compMeta.name_ar || compMeta.title_ar;
       }
-    });
+    }
+
+    const eventFinished = !!parentEvent?.isFinished;
 
     // Check if the current requesting user has already voted
     let userHasVoted = false;
     let userVotedOption: string | null = null;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.replace('Bearer ', '');
-        const { data: userData } = await supabaseAdmin.auth.getUser(token);
-        if (userData?.user) {
-          const userVote = roundVotes.find((v) => v.user_id === userData.user.id);
-          if (userVote) {
-            userHasVoted = true;
-            userVotedOption = userVote.metadata?.optionId || null;
+    const reqUserId = req.user?.id;
+    if (reqUserId) {
+      const userVote = roundVotes.find((v) => v.user_id === reqUserId);
+      if (userVote) {
+        userHasVoted = true;
+        userVotedOption = userVote.metadata?.optionId || null;
+      }
+    } else {
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        try {
+          const token = authHeader.replace('Bearer ', '');
+          const { data: userData } = await supabaseAdmin.auth.getUser(token);
+          if (userData?.user) {
+            const userVote = roundVotes.find((v) => v.user_id === userData.user.id);
+            if (userVote) {
+              userHasVoted = true;
+              userVotedOption = userVote.metadata?.optionId || null;
+            }
           }
-        }
-      } catch {}
+        } catch {}
+      }
     }
 
     const roundData = {
       id: roundLog.resource_id,
       ...roundLog.metadata,
       metadata: roundLog.metadata,
-      totalVotes: roundVotes.length,
-      uniqueVoters: uniqueVoters.size,
+      eventTitle: parentEvent?.title_ar || null,
+      eventSlug: parentEvent?.slug || parentEvent?.id || evId || null,
+      eventFinished,
+      eventFinishedAt: parentEvent?.finishedAt || null,
+      competitionName,
+      winners: eventFinished ? winners : [],
+      totalVotes,
+      uniqueVoters,
       voteTally: tally,
       hasVoted: userHasVoted,
       userVotedOption,
@@ -334,58 +700,7 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
 eventsRouter.get('/', async (req, res) => {
   try {
     const { type, status, featured } = req.query;
-
-    const { data: dbEvents, error } = await supabaseAdmin
-      .from('events')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      console.error('Error fetching events:', error);
-    }
-
-    // Also fetch extended metadata / update logs
-    const { data: eventLogs } = await supabaseAdmin
-      .from('audit_logs')
-      .select('*')
-      .eq('resource_type', 'event')
-      .order('created_at', { ascending: false });
-
-    const deletedIds = new Set<string>();
-    const updatedMap = new Map<string, any>();
-
-    (eventLogs || []).forEach((l) => {
-      if (l.action === 'delete_event') {
-        deletedIds.add(l.resource_id);
-      } else if (!updatedMap.has(l.resource_id)) {
-        updatedMap.set(l.resource_id, l.metadata);
-      }
-    });
-
-    let combined: any[] = [];
-
-    (dbEvents || []).forEach((item) => {
-      if (deletedIds.has(item.id)) return;
-      const meta = updatedMap.get(item.id) || {};
-      combined.push({
-        ...item,
-        ...meta,
-        id: item.id,
-        title_ar: item.title_ar || meta.title_ar,
-      });
-    });
-
-    // If database has fewer than default carnivals, merge defaults (unless deleted)
-    DEFAULT_CARNIVALS.forEach((def) => {
-      if (deletedIds.has(def.id) || deletedIds.has(def.slug)) return;
-      if (!combined.some((c) => c.id === def.id || c.slug === def.slug)) {
-        const meta = updatedMap.get(def.id) || updatedMap.get(def.slug) || {};
-        combined.push({
-          ...def,
-          ...meta,
-        });
-      }
-    });
+    let combined = await resolveAllEventsMap();
 
     if (type) {
       combined = combined.filter((e) => (e.event_type || 'carnival') === type);
@@ -504,6 +819,29 @@ async function castVoteHandler(req: any, res: any) {
 
     if (!optionId) {
       return res.status(400).json({ error: 'يرجى اختيار مرشح للتصويت له.' });
+    }
+
+    // Prevent voting if the round is closed or the event time has finished
+    const { data: roundRows } = await supabaseAdmin
+      .from('audit_logs')
+      .select('metadata')
+      .eq('resource_type', 'voting_round')
+      .eq('resource_id', roundId)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    const roundMeta = roundRows?.[0]?.metadata;
+    if (roundMeta?.status === 'closed') {
+      return res.status(403).json({ error: 'تم إغلاق التصويت في هذه الجولة.' });
+    }
+    if (roundMeta?.eventId) {
+      const allEvents = await resolveAllEventsMap();
+      const parentEvent = allEvents.find(
+        (e) => e.id === roundMeta.eventId || e.slug === roundMeta.eventId
+      );
+      if (parentEvent?.isFinished) {
+        return res.status(403).json({ error: 'انتهى وقت الفعالية، ولا يمكن التصويت بعد انتهائها.' });
+      }
     }
 
     // 1. Check if user already voted in this round
@@ -805,6 +1143,8 @@ adminEventsRouter.put('/:id', async (req: any, res) => {
       })
       .eq('id', eventId);
 
+    const isCompletedStatus = status === 'completed' || status === 'archived';
+
     // Save updated full metadata in audit_logs
     const updatedMetadata = {
       id: eventId,
@@ -822,6 +1162,8 @@ adminEventsRouter.put('/:id', async (req: any, res) => {
       theme_color: theme_color || '#C5A15B',
       start_date,
       end_date,
+      updatedAt: new Date().toISOString(),
+      ...(isCompletedStatus ? { completedAt: new Date().toISOString() } : {}),
       registration_open: registration_open !== false,
       is_featured: is_featured === true || is_featured === 'true',
       banner_priority: Number(banner_priority || 1),
@@ -930,16 +1272,22 @@ adminEventsRouter.post('/:id/voting-rounds', async (req: any, res) => {
     const {
       title_ar,
       title_en,
+      competition_id,
+      competition_name,
       voting_type,
-      nominees, // array of { id, title, creator, coverUrl }
+      nominees, // array of { id?, name, description?, userId?, userEmail?, userDisplayName?, avatarUrl?, image? }
       start_date,
       end_date,
       visibility, // 'live' | 'hidden_until_close' | 'percentage_only'
       max_votes_per_user,
     } = req.body;
 
-    if (!title_ar || !nominees || nominees.length === 0) {
+    const normalizedNominees = normalizeNominees(nominees);
+    if (!title_ar || normalizedNominees.length === 0) {
       return res.status(400).json({ error: 'عنوان جولة التصويت وقائمة المرشحين مطلوبان.' });
+    }
+    if (hasDuplicateNomineeUsers(normalizedNominees)) {
+      return res.status(400).json({ error: 'لا يمكن تكرار نفس الحساب لأكثر من مرشح في نفس الجولة.' });
     }
 
     const roundId = `vote-${Date.now()}`;
@@ -948,8 +1296,10 @@ adminEventsRouter.post('/:id/voting-rounds', async (req: any, res) => {
       eventId,
       title_ar,
       title_en,
+      competition_id: competition_id || null,
+      competition_name: competition_name || null,
       voting_type: voting_type || 'single_choice',
-      nominees,
+      nominees: normalizedNominees,
       start_date,
       end_date,
       visibility: visibility || 'live',
@@ -1029,7 +1379,7 @@ adminEventsRouter.post('/:id/announcements', async (req: any, res) => {
 adminEventsRouter.patch('/voting-rounds/:roundId', async (req: any, res) => {
   try {
     const { roundId } = req.params;
-    const { title_ar, title_en, nominees, status, visibility, voting_type, max_votes_per_user, start_date, end_date } = req.body;
+    const { title_ar, title_en, competition_id, competition_name, nominees, status, visibility, voting_type, max_votes_per_user, start_date, end_date } = req.body;
 
     // Fetch the existing voting round log row
     const { data: existing, error: fetchErr } = await supabaseAdmin
@@ -1045,18 +1395,27 @@ adminEventsRouter.patch('/voting-rounds/:roundId', async (req: any, res) => {
       return res.status(404).json({ error: 'جولة التصويت غير موجودة.' });
     }
 
+    const normalizedNominees =
+      nominees !== undefined ? normalizeNominees(nominees) : undefined;
+    if (normalizedNominees && hasDuplicateNomineeUsers(normalizedNominees)) {
+      return res.status(400).json({ error: 'لا يمكن تكرار نفس الحساب لأكثر من مرشح في نفس الجولة.' });
+    }
+
     // Merge incoming fields over existing metadata
     const updatedMetadata = {
       ...existing.metadata,
       ...(title_ar !== undefined && { title_ar }),
       ...(title_en !== undefined && { title_en }),
-      ...(nominees !== undefined && { nominees }),
+      ...(competition_id !== undefined && { competition_id }),
+      ...(competition_name !== undefined && { competition_name }),
+      ...(normalizedNominees !== undefined && { nominees: normalizedNominees }),
       ...(status !== undefined && { status }),
       ...(visibility !== undefined && { visibility }),
       ...(voting_type !== undefined && { voting_type }),
       ...(max_votes_per_user !== undefined && { max_votes_per_user }),
       ...(start_date !== undefined && { start_date }),
       ...(end_date !== undefined && { end_date }),
+      ...(status === 'closed' ? { closedAt: new Date().toISOString() } : {}),
       updatedAt: new Date().toISOString(),
     };
 

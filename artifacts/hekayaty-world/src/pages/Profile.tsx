@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Link, useLocation } from 'wouter';
+import { Link, useLocation, useParams } from 'wouter';
 import {
   User,
   BookOpen,
@@ -8,6 +8,7 @@ import {
   Heart,
   Clock,
   Award,
+  Trophy,
   ChevronLeft,
   Trash2,
   Sparkles,
@@ -182,9 +183,13 @@ async function prepareAvatarDataUrl(file: File): Promise<string> {
 
 export default function Profile() {
   const [, setLocation] = useLocation();
+  const routeParams = useParams<{ id?: string }>();
   const { toast } = useToast();
   const { user, isAuthenticated, logout, updateProfile, changePassword, deactivateAccount } = useAuthStore();
   const { readingProgress, favorites, collections, removeFromFavorites, removeFromCollection } = useAppStore();
+
+  const viewingOtherProfile = Boolean(routeParams?.id && routeParams.id !== user?.id);
+  const targetUserId = routeParams?.id || user?.id || '';
 
   const { data: comics = [] } = useComics();
   const { data: characters = [] } = useCharacters();
@@ -195,7 +200,14 @@ export default function Profile() {
   const isWriter = user?.role === 'writer' || user?.role === 'publishing_house';
   const isAdmin = user?.role === 'admin';
 
-  const [activeTab, setActiveTab] = useState<'reading' | 'favorites' | 'following' | 'likes' | 'collections' | 'submissions' | 'notifications' | 'membership' | 'settings'>('reading');
+  const [activeTab, setActiveTab] = useState<'reading' | 'favorites' | 'following' | 'likes' | 'collections' | 'submissions' | 'notifications' | 'membership' | 'wins' | 'settings'>(
+    viewingOtherProfile ? 'wins' : 'reading'
+  );
+
+  // Voting Wins State (shown only after event time finishes)
+  const [votingWins, setVotingWins] = useState<any[]>([]);
+  const [winsLoading, setWinsLoading] = useState(false);
+  const [viewedProfile, setViewedProfile] = useState<any | null>(null);
 
   // Engagement State
   const [followingList, setFollowingList] = useState<any[]>([]);
@@ -298,14 +310,38 @@ export default function Profile() {
 
   // Load following & likes when user opens profile or tabs
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && !viewingOtherProfile) {
       api.getUserFollowing().then(res => setFollowingList(res.following || [])).catch(() => {});
       api.getUserLikes().then(res => setLikedList(res.likes || [])).catch(() => {});
       api.getNotificationPreferences().then(res => {
         if (res.preferences) setNotifPrefs(res.preferences);
       }).catch(() => {});
     }
-  }, [isAuthenticated, activeTab]);
+  }, [isAuthenticated, activeTab, viewingOtherProfile]);
+
+  // Load verified voting wins (revealed only after parent event finishes)
+  useEffect(() => {
+    if (!targetUserId) {
+      setVotingWins([]);
+      setViewedProfile(null);
+      return;
+    }
+    setWinsLoading(true);
+    api
+      .getUserVotingWins(targetUserId)
+      .then((res) => {
+        setVotingWins(Array.isArray(res?.wins) ? res.wins : []);
+        setViewedProfile(res?.user || null);
+        setWinsLoading(false);
+      })
+      .catch(() => setWinsLoading(false));
+  }, [targetUserId]);
+
+  useEffect(() => {
+    if (viewingOtherProfile) {
+      setActiveTab('wins');
+    }
+  }, [viewingOtherProfile, routeParams?.id]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -472,36 +508,43 @@ export default function Profile() {
     return { cls: map[s] || 'bg-zinc-500/20 text-zinc-400', label: labels[s] || s };
   };
 
-  const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.displayName || 'H')}&background=087C7B&color=fff&size=200&font-size=0.4`;
-  const displayAvatar = (!avatarError && avatarUrl) ? avatarUrl : fallbackAvatar;
+  const shownUser = viewingOtherProfile ? viewedProfile : user;
+  const shownRole = shownUser?.role;
+  const shownIsAdmin = shownRole === 'admin';
+  const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(shownUser?.displayName || 'H')}&background=087C7B&color=fff&size=200&font-size=0.4`;
+  const displayAvatar = viewingOtherProfile
+    ? shownUser?.avatarUrl || fallbackAvatar
+    : !avatarError && avatarUrl
+    ? avatarUrl
+    : fallbackAvatar;
 
   return (
     <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1200px] mx-auto font-arabic" dir="rtl">
       {/* Profile Header */}
-      <div className="glass-panel p-6 sm:p-10 rounded-3xl border border-soft-sand/50 dark:border-white/10 mb-10 shadow-xl flex flex-col sm:flex-row items-center sm:items-start gap-6 text-center sm:text-right">
+      <div className="glass-panel p-6 sm:p-10 rounded-3xl border border-soft-sand/50 dark:border-white/10 mb-8 shadow-xl flex flex-col sm:flex-row items-center sm:items-start gap-6 text-center sm:text-right">
         {/* Avatar with Upload */}
         <div className="relative shrink-0 group">
           <button
             type="button"
-            onClick={() => isAuthenticated && fileInputRef.current?.click()}
-            disabled={!isAuthenticated || uploadingAvatar}
-            title={isAuthenticated ? 'اضغط لتغيير الصورة الشخصية' : undefined}
+            onClick={() => !viewingOtherProfile && isAuthenticated && fileInputRef.current?.click()}
+            disabled={viewingOtherProfile || !isAuthenticated || uploadingAvatar}
+            title={!viewingOtherProfile && isAuthenticated ? 'اضغط لتغيير الصورة الشخصية' : undefined}
             className="w-24 h-24 rounded-3xl overflow-hidden border-2 border-deep-teal dark:border-antique-gold bg-background shadow-md block relative disabled:cursor-default focus:outline-none focus:ring-2 focus:ring-deep-teal dark:focus:ring-antique-gold"
           >
             <img
               src={displayAvatar}
-              alt={user?.displayName || 'Avatar'}
-              onError={() => setAvatarError(true)}
+              alt={shownUser?.displayName || 'Avatar'}
+              onError={() => !viewingOtherProfile && setAvatarError(true)}
               className="w-full h-full object-cover"
             />
-            {isAuthenticated && (
+            {!viewingOtherProfile && isAuthenticated && (
               <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-[10px] font-bold gap-1">
                 {uploadingAvatar ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
                 <span>{uploadingAvatar ? 'جاري الرفع' : 'تغيير'}</span>
               </div>
             )}
           </button>
-          {isAuthenticated && (
+          {!viewingOtherProfile && isAuthenticated && (
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -521,19 +564,29 @@ export default function Profile() {
         <div className="flex-1 space-y-2">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
             <h1 className="text-2xl font-bold text-foreground font-cinzel">
-              {user?.displayName || 'مستكشف حكاياتي'}
+              {shownUser?.displayName || 'مستكشف حكاياتي'}
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-deep-teal/15 text-deep-teal dark:bg-antique-gold/20 dark:text-antique-gold border border-deep-teal/30 dark:border-antique-gold/40">
-              {isAdmin ? 'مدير النظام التحريري' : user?.role === 'writer' ? 'كاتب ومبدع معتمد' : user?.role === 'publishing_house' ? 'دار نشر رسمية' : 'قارئ ومستكشف'}
+              {shownIsAdmin ? 'مدير النظام التحريري' : shownRole === 'writer' ? 'كاتب ومبدع معتمد' : shownRole === 'publishing_house' ? 'دار نشر رسمية' : 'قارئ ومستكشف'}
             </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              {isAuthenticated ? 'جلسة موثقة عبر Supabase' : 'وضع التصفح كزائر'}
-            </span>
+            {!viewingOtherProfile && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                {isAuthenticated ? 'جلسة موثقة عبر Supabase' : 'وضع التصفح كزائر'}
+              </span>
+            )}
+            {votingWins.length > 0 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-500 border border-amber-500/35">
+                <Trophy className="w-3.5 h-3.5" />
+                <span>فائز بالتصويت ({votingWins.length})</span>
+              </span>
+            )}
           </div>
 
           <p className="text-xs text-foreground/60">
-            {isAuthenticated ? (
+            {viewingOtherProfile ? (
+              <span>{shownUser?.bio || 'عضو ومبدع في مجتمع حكاياتي'}</span>
+            ) : isAuthenticated ? (
               <span className="flex items-center justify-center sm:justify-start gap-2 text-foreground/75">
                 <span>البريد الإلكتروني: {user?.email}</span>
                 {user?.bio && <span>• {user.bio}</span>}
@@ -543,87 +596,175 @@ export default function Profile() {
             )}
           </p>
 
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-6 pt-2 text-xs text-foreground/75">
-            <span className="flex items-center gap-1.5">
-              <BookOpen className="w-4 h-4 text-deep-teal dark:text-antique-gold" />
-              <strong>{readingProgress.length}</strong> أعداد مقروءة
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Heart className="w-4 h-4 text-red-500" />
-              <strong>{favorites.length}</strong> في المفضلة
-            </span>
-            <span className="flex items-center gap-1.5">
-              <FolderHeart className="w-4 h-4 text-rich-turquoise" />
-              <strong>{collections.length}</strong> مجموعات
-            </span>
-            {isWriter && (
+          {!viewingOtherProfile && (
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-6 pt-2 text-xs text-foreground/75">
               <span className="flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-[#C5A15B]" />
-                <strong>{submissions.length}</strong> تقديمات
+                <BookOpen className="w-4 h-4 text-deep-teal dark:text-antique-gold" />
+                <strong>{readingProgress.length}</strong> أعداد مقروءة
               </span>
-            )}
-          </div>
-        </div>
-
-        {/* Auth Actions */}
-        <div className="flex flex-col gap-2 shrink-0">
-          {isAuthenticated ? (
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileMsg(null);
-                  setDisplayName(user?.displayName || '');
-                  setBio(user?.bio || '');
-                  setEditModalOpen(true);
-                }}
-                className="px-4 py-2 rounded-xl border border-deep-teal/40 dark:border-antique-gold/40 bg-deep-teal/10 dark:bg-antique-gold/10 text-deep-teal dark:text-antique-gold hover:bg-deep-teal/15 dark:hover:bg-antique-gold/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>تعديل الاسم والصورة</span>
-              </button>
-              {isAdmin ? (
-                <Link href="/admin" className="px-4 py-2 rounded-xl bg-gradient-to-r from-deep-teal to-[#119B98] dark:from-antique-gold dark:to-[#927849] text-white dark:text-midnight-navy text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:scale-[1.02] transition-transform">
-                  <Shield className="w-3.5 h-3.5" />
-                  <span>لوحة الإدارة والتحرير</span>
-                </Link>
-              ) : isWriter ? (
-                <Link href="/editorial" className="px-4 py-2 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:scale-[1.02] transition-transform">
-                  <PenTool className="w-3.5 h-3.5" />
-                  <span>لوحة التحرير والمبدعين</span>
-                </Link>
-              ) : null}
-              <button type="button" onClick={handleLogout} className="px-4 py-2 rounded-xl border border-red-500/30 text-red-500 hover:bg-red-500/10 text-xs font-semibold flex items-center justify-center gap-2 transition-all shadow-sm">
-                <LogOut className="w-3.5 h-3.5" />
-                <span>تسجيل الخروج</span>
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Link href="/login" className="px-4 py-2.5 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:scale-[1.02] transition-transform">
-                <LogIn className="w-4 h-4" />
-                <span>تسجيل الدخول</span>
-              </Link>
-              <Link href="/register" className="px-4 py-2.5 rounded-xl border border-soft-sand dark:border-white/10 hover:border-deep-teal dark:hover:border-antique-gold text-foreground text-xs font-bold flex items-center justify-center gap-1.5 transition-colors">
-                <span>إنشاء حساب</span>
-              </Link>
+              <span className="flex items-center gap-1.5">
+                <Heart className="w-4 h-4 text-red-500" />
+                <strong>{favorites.length}</strong> في المفضلة
+              </span>
+              <span className="flex items-center gap-1.5">
+                <FolderHeart className="w-4 h-4 text-rich-turquoise" />
+                <strong>{collections.length}</strong> مجموعات
+              </span>
+              {isWriter && (
+                <span className="flex items-center gap-1.5">
+                  <FileText className="w-4 h-4 text-[#C5A15B]" />
+                  <strong>{submissions.length}</strong> تقديمات
+                </span>
+              )}
             </div>
           )}
         </div>
+
+        {/* Auth Actions */}
+        {!viewingOtherProfile && (
+          <div className="flex flex-col gap-2 shrink-0">
+            {isAuthenticated ? (
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMsg(null);
+                    setDisplayName(user?.displayName || '');
+                    setBio(user?.bio || '');
+                    setEditModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-deep-teal/40 dark:border-antique-gold/40 bg-deep-teal/10 dark:bg-antique-gold/10 text-deep-teal dark:text-antique-gold hover:bg-deep-teal/15 dark:hover:bg-antique-gold/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>تعديل الاسم والصورة</span>
+                </button>
+                {isAdmin ? (
+                  <Link href="/admin" className="px-4 py-2 rounded-xl bg-gradient-to-r from-deep-teal to-[#119B98] dark:from-antique-gold dark:to-[#927849] text-white dark:text-midnight-navy text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:scale-[1.02] transition-transform">
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>لوحة الإدارة والتحرير</span>
+                  </Link>
+                ) : isWriter ? (
+                  <Link href="/editorial" className="px-4 py-2 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:scale-[1.02] transition-transform">
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span>لوحة التحرير والمبدعين</span>
+                  </Link>
+                ) : null}
+                <button type="button" onClick={handleLogout} className="px-4 py-2 rounded-xl border border-red-500/30 text-red-500 hover:bg-red-500/10 text-xs font-semibold flex items-center justify-center gap-2 transition-all shadow-sm">
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>تسجيل الخروج</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Link href="/login" className="px-4 py-2.5 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:scale-[1.02] transition-transform">
+                  <LogIn className="w-4 h-4" />
+                  <span>تسجيل الدخول</span>
+                </Link>
+                <Link href="/register" className="px-4 py-2.5 rounded-xl border border-soft-sand dark:border-white/10 hover:border-deep-teal dark:hover:border-antique-gold text-foreground text-xs font-bold flex items-center justify-center gap-1.5 transition-colors">
+                  <span>إنشاء حساب</span>
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Golden Voting Honors Banner (visible after event finishes) */}
+      {votingWins.length > 0 && (
+        <div className="mb-8 rounded-3xl border border-amber-500/40 bg-gradient-to-br from-amber-500/10 via-[#FAF5ED] to-[#F3E8D2] dark:from-amber-500/15 dark:via-[#151E2E] dark:to-[#0F1726] p-5 sm:p-6 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-500">
+                <Trophy className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-black text-foreground font-cinzel">
+                  إنجازات الفوز في تصويت حكاياتي
+                </h2>
+                <p className="text-xs text-foreground/65">
+                  أوسمة فوز رسمية معتمدة بعد اختتام وقت الفعالية والكرنفال
+                </p>
+              </div>
+            </div>
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500 text-black shadow-sm">
+              {votingWins.length} {votingWins.length === 1 ? 'لقب معتمد' : 'ألقاب معتمدة'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {votingWins.map((win) => (
+              <div
+                key={win.roundId}
+                className="p-4 rounded-2xl bg-white/70 dark:bg-black/35 border border-amber-500/30 flex flex-col justify-between gap-3 shadow-sm"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                      🏆 فاز بالتصويت الجماهيري
+                    </span>
+                    <span className="text-[11px] font-mono text-amber-600 dark:text-amber-300 font-bold">
+                      {win.votesCount} صوت ({win.percentage}%)
+                    </span>
+                  </div>
+
+                  <h3 className="text-sm sm:text-base font-black text-foreground">
+                    المسابقة: {win.competitionName}
+                  </h3>
+                  {win.votingTitle && win.votingTitle !== win.competitionName && (
+                    <p className="text-xs text-foreground/75">
+                      جولة التصويت: {win.votingTitle}
+                    </p>
+                  )}
+                  <p className="text-xs font-semibold text-deep-teal dark:text-[#E1C58B]">
+                    الكرنفال / الفعالية:{' '}
+                    <Link href={`/events/${win.eventSlug}`} className="underline hover:brightness-110">
+                      {win.carnivalName}
+                    </Link>
+                  </p>
+                </div>
+
+                <div className="pt-2.5 border-t border-amber-500/20 flex flex-wrap items-center justify-between gap-2 text-[11px] text-foreground/70">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <Calendar className="w-3.5 h-3.5 text-amber-500" />
+                    <span>
+                      وقت الفوز:{' '}
+                      {new Date(win.wonAt).toLocaleString('ar-EG', {
+                        dateStyle: 'long',
+                        timeStyle: 'short',
+                      })}
+                    </span>
+                  </span>
+                  <Link
+                    href={`/voting/${win.roundId}`}
+                    className="text-deep-teal dark:text-antique-gold font-bold hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>عرض النتيجة</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Profile Tabs */}
       <div className="flex flex-wrap gap-2 mb-8 border-b border-soft-sand/40 dark:border-white/10 pb-4">
         {([
-          { key: 'reading', icon: Clock, label: `سجل القراءة (${readingProgress.length})` },
-          { key: 'following', icon: Bookmark, label: `متابعاتي (${followingList.length})` },
-          { key: 'likes', icon: Heart, label: `إعجاباتي (${likedList.length})` },
-          { key: 'favorites', icon: FolderHeart, label: `المفضلة (${favorites.length})` },
-          { key: 'collections', icon: FolderHeart, label: `مجموعاتي (${collections.length})` },
-          ...(isWriter || isAdmin ? [{ key: 'submissions', icon: FileText, label: 'تقديماتي' }] : []),
-          ...(isAuthenticated ? [{ key: 'membership', icon: Crown, label: 'عضويتي واشتراكي' }] : []),
-          ...(isAuthenticated ? [{ key: 'notifications', icon: Bell, label: 'الإشعارات' }] : []),
-          ...(isAuthenticated ? [{ key: 'settings', icon: Settings, label: 'إعدادات الحساب' }] : []),
+          ...(viewingOtherProfile
+            ? [{ key: 'wins', icon: Trophy, label: `جوائز التصويت (${votingWins.length})` }]
+            : [
+                { key: 'reading', icon: Clock, label: `سجل القراءة (${readingProgress.length})` },
+                { key: 'wins', icon: Trophy, label: `جوائز التصويت (${votingWins.length})` },
+                { key: 'following', icon: Bookmark, label: `متابعاتي (${followingList.length})` },
+                { key: 'likes', icon: Heart, label: `إعجاباتي (${likedList.length})` },
+                { key: 'favorites', icon: FolderHeart, label: `المفضلة (${favorites.length})` },
+                { key: 'collections', icon: FolderHeart, label: `مجموعاتي (${collections.length})` },
+                ...(isWriter || isAdmin ? [{ key: 'submissions', icon: FileText, label: 'تقديماتي' }] : []),
+                ...(isAuthenticated ? [{ key: 'membership', icon: Crown, label: 'عضويتي واشتراكي' }] : []),
+                ...(isAuthenticated ? [{ key: 'notifications', icon: Bell, label: 'الإشعارات' }] : []),
+                ...(isAuthenticated ? [{ key: 'settings', icon: Settings, label: 'إعدادات الحساب' }] : []),
+              ]),
         ] as Array<{ key: string; icon: React.ElementType; label: string }>).map((tab) => (
           <button
             key={tab.key}
@@ -640,6 +781,65 @@ export default function Profile() {
           </button>
         ))}
       </div>
+
+      {/* ══ Tab: Voting Wins (جوائز التصويت) ══ */}
+      {activeTab === 'wins' && (
+        <div className="space-y-4">
+          {winsLoading ? (
+            <div className="py-12 text-center text-xs text-foreground/60">جاري تحميل سجل الجوائز...</div>
+          ) : votingWins.length === 0 ? (
+            <div className="text-center py-16 glass-panel rounded-3xl p-8 border border-soft-sand/50 dark:border-white/10">
+              <Trophy className="w-12 h-12 text-foreground/20 mx-auto mb-3" />
+              <h3 className="text-base font-bold text-foreground font-cinzel mb-1">
+                لا توجد جوائز تصويت معلنة بعد
+              </h3>
+              <p className="text-xs text-foreground/60 max-w-md mx-auto">
+                تظهر نتائج الفوز في جولات التصويت تلقائياً في الملف الشخصي بعد انتهاء وقت الفعالية أو الكرنفال المرتبط.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {votingWins.map((win) => (
+                <div
+                  key={win.roundId}
+                  className="glass-panel p-5 rounded-3xl border border-amber-500/35 space-y-3 shadow-md"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>فائز بالتصويت الجماهيري</span>
+                    </span>
+                    <span className="text-xs font-mono text-foreground/70">
+                      {win.votesCount} / {win.totalVotes} صوت ({win.percentage}%)
+                    </span>
+                  </div>
+                  <div>
+                    <h4 className="text-base font-black text-foreground">{win.competitionName}</h4>
+                    <p className="text-xs text-deep-teal dark:text-[#E1C58B] font-semibold mt-1">
+                      الكرنفال: {win.carnivalName}
+                    </p>
+                    <p className="text-xs text-foreground/65 mt-1">
+                      تم الفوز بتاريخ:{' '}
+                      {new Date(win.wonAt).toLocaleString('ar-EG', {
+                        dateStyle: 'full',
+                        timeStyle: 'short',
+                      })}
+                    </p>
+                  </div>
+                  <div className="pt-2 border-t border-soft-sand/40 dark:border-white/10 flex items-center justify-between text-xs">
+                    <Link href={`/events/${win.eventSlug}`} className="text-deep-teal dark:text-antique-gold font-bold hover:underline">
+                      صفحة الكرنفال ↗
+                    </Link>
+                    <Link href={`/voting/${win.roundId}`} className="text-purple-400 font-bold hover:underline">
+                      تفاصيل التصويت ↗
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ══ Tab: Reading Progress ══ */}
       {activeTab === 'reading' && (

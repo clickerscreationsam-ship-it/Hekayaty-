@@ -135,6 +135,7 @@ export default function EventDetail() {
 
   const competitions: any[] = event.competitions || [];
   const votingRounds: any[] = event.votingRounds || [];
+  const votingWinners: any[] = event.votingWinners || [];
   const announcements: any[] = event.announcements || [];
   const awards: any[] = event.awards || [];
 
@@ -143,7 +144,7 @@ export default function EventDetail() {
     { key: 'competitions', label: 'المسابقات الرسمية', icon: <Trophy className="w-4 h-4" />, count: competitions.length },
     { key: 'voting', label: 'التصويت الجماهيري الحي', icon: <Vote className="w-4 h-4" />, count: votingRounds.length },
     { key: 'announcements', label: 'الإعلانات والبيانات', icon: <Bell className="w-4 h-4" />, count: announcements.length },
-    { key: 'winners', label: 'لوحة الشرف والفائزون', icon: <Award className="w-4 h-4" />, count: awards.length },
+    { key: 'winners', label: 'لوحة الشرف والفائزون', icon: <Award className="w-4 h-4" />, count: awards.length + votingWinners.length },
     { key: 'schedule', label: 'جدول المواعيد والمراحل', icon: <Calendar className="w-4 h-4" /> },
   ];
 
@@ -603,14 +604,52 @@ export default function EventDetail() {
                 </p>
               </div>
 
-              {awards.length === 0 ? (
+              {awards.length === 0 && votingWinners.length === 0 ? (
                 <div className="text-center py-16 bg-[#121A2A] rounded-2xl border border-zinc-800">
                   <p className="text-4xl mb-3">🏅</p>
-                  <p className="text-base font-bold text-zinc-300">سيتم إعلان أسماء الفائزين عند اختتام جولات التحكيم</p>
+                  <p className="text-base font-bold text-zinc-300">سيتم إعلان أسماء الفائزين عند اختتام وقت الفعالية وجولات التحكيم</p>
                   <p className="text-xs text-zinc-500 mt-1">ترقب الحفل الختامي لتوزيع الجوائز وشهادات التقدير.</p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {votingWinners.map((vw: any, idx: number) => (
+                    <div
+                      key={`${vw.roundId}_${idx}`}
+                      className="bg-gradient-to-br from-emerald-500/15 via-[#121A2A] to-[#121A2A] border border-emerald-500/40 rounded-2xl p-6 space-y-3 shadow-xl"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                          🏆 فائز بالتصويت الجماهيري
+                        </span>
+                        <span className="text-xs font-mono text-amber-300">
+                          {vw.votes} صوت ({vw.percentage}%)
+                        </span>
+                      </div>
+                      <h3 className="font-extrabold text-lg text-[#E1C58B]">{vw.competitionName}</h3>
+                      <p className="text-white font-bold text-sm">الفائز: {vw.name}</p>
+                      {vw.wonAt && (
+                        <p className="text-xs text-zinc-400">
+                          تاريخ الفوز:{' '}
+                          {new Date(vw.wonAt).toLocaleString('ar-EG', {
+                            dateStyle: 'long',
+                            timeStyle: 'short',
+                          })}
+                        </p>
+                      )}
+                      <div className="pt-2 border-t border-zinc-800 flex items-center justify-between text-xs">
+                        {vw.userId ? (
+                          <Link href={`/profile/${vw.userId}`} className="text-emerald-300 hover:underline font-bold">
+                            عرض ملف الفائز الشخصي ↗
+                          </Link>
+                        ) : (
+                          <span className="text-zinc-500">نتيجة موثقة</span>
+                        )}
+                        <Link href={`/voting/${vw.roundId}`} className="text-purple-300 hover:underline font-bold">
+                          نتائج الجولة ↗
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
                   {awards.map((award: any) => (
                     <div
                       key={award.id}
