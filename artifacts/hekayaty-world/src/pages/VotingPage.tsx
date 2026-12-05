@@ -357,7 +357,7 @@ export default function VotingPage() {
       </div>
 
       {/* ── Main Content ─────────────────────────────────────────────────────── */}
-      <div className="max-w-4xl mx-auto px-6 py-10">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
 
         {/* Not logged in alert */}
         {!user && (
@@ -540,7 +540,7 @@ export default function VotingPage() {
               <p className="text-sm font-bold text-zinc-400">لا يوجد مرشحون مسجلون في هذه الجولة بعد.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
               {nominees.map((n: any, idx: number) => {
                 const nomId = getNomineeId(n);
                 const nomName = getNomineeName(n);
@@ -551,8 +551,6 @@ export default function VotingPage() {
                 const isPendingSelection = changeMode
                   ? selected === nomId
                   : !voted && selected === nomId;
-                // Active highlight logic
-                const isHighlighted = isPendingSelection || (!changeMode && isCurrentVote);
                 // Is this the original vote when in change mode?
                 const isOriginalVoteInChangeMode = changeMode && userVotedOption === nomId;
                 // Is this a different selection in change mode?
@@ -565,16 +563,17 @@ export default function VotingPage() {
                 const percentage = totalVotes > 0 ? Math.round((candidateVotes / totalVotes) * 100) : 0;
                 const isWinner = eventFinished && winners.some((w: any) => w.id === nomId || (n.userId && w.userId === n.userId));
                 const nomAvatar = n.image || n.avatarUrl;
+                const hasPhoto = Boolean(nomAvatar && !brokenAvatars[nomId]);
+                const initialLetter = nomName.replace(/^(د\.|الكاتب|د\s+)/i, '').trim().charAt(0) || String(idx + 1);
 
                 return (
                   <motion.div
                     key={nomId || idx}
-                    whileHover={canClick ? { scale: 1.015 } : {}}
+                    whileHover={canClick ? { y: -4 } : {}}
                     whileTap={canClick ? { scale: 0.985 } : {}}
                     onClick={() => {
                       if (!canClick) return;
                       if (changeMode) {
-                        // In change mode: allow selecting any card, even the original
                         setSelected(nomId);
                         setError(null);
                       } else if (!voted) {
@@ -582,107 +581,124 @@ export default function VotingPage() {
                         setError(null);
                       }
                     }}
-                    className={`relative p-5 rounded-2xl border-2 transition-all overflow-hidden ${
+                    className={`group relative rounded-3xl border-2 transition-all overflow-hidden flex flex-col justify-between shadow-lg ${
                       canClick ? 'cursor-pointer' : 'cursor-default'
                     } ${
                       isNewSelectionInChangeMode
-                        ? 'border-blue-500 bg-gradient-to-br from-blue-950/60 to-[#1D1730] shadow-[0_0_30px_rgba(59,130,246,0.3)]'
+                        ? 'border-blue-500 bg-gradient-to-b from-blue-950/60 to-[#141A2C] shadow-[0_0_30px_rgba(59,130,246,0.3)]'
                         : isCurrentVote && !changeMode
-                        ? 'border-emerald-500 bg-gradient-to-br from-emerald-950/40 to-[#1D1730] shadow-[0_0_25px_rgba(16,185,129,0.25)]'
+                        ? 'border-emerald-500 bg-gradient-to-b from-emerald-950/40 to-[#141A2C] shadow-[0_0_25px_rgba(16,185,129,0.25)]'
                         : isOriginalVoteInChangeMode
-                        ? 'border-purple-500/50 bg-gradient-to-br from-purple-950/30 to-[#1A1535] opacity-70'
+                        ? 'border-purple-500/50 bg-gradient-to-b from-purple-950/30 to-[#141A2C] opacity-75'
                         : isPendingSelection && !changeMode
-                        ? 'border-purple-500 bg-gradient-to-br from-purple-950/60 to-[#1D1730] shadow-[0_0_30px_rgba(168,85,247,0.3)]'
+                        ? 'border-purple-500 bg-gradient-to-b from-purple-950/60 to-[#141A2C] shadow-[0_0_30px_rgba(168,85,247,0.3)]'
+                        : isWinner
+                        ? 'border-amber-400/70 bg-gradient-to-b from-amber-950/25 to-[#121A2A] shadow-[0_0_25px_rgba(245,158,11,0.2)]'
                         : !isOpen
-                        ? 'border-zinc-700/60 bg-[#121A2A]/60 opacity-80'
-                        : 'border-[#223048] bg-[#121A2A]/80 hover:border-purple-500/50 hover:bg-[#152033]'
+                        ? 'border-zinc-700/60 bg-[#121A2A]/75 opacity-85'
+                        : 'border-[#223048] bg-[#121A2A]/90 hover:border-purple-500/60 hover:shadow-purple-500/10'
                     }`}
                   >
-                    {/* Badge: current vote */}
-                    {isCurrentVote && !changeMode && (
-                      <div className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-500/50 text-emerald-300 text-[10px] font-black flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> صوتك
-                      </div>
-                    )}
+                    {/* Card Portrait / Visual Cover */}
+                    <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#0A1120]">
+                      {hasPhoto ? (
+                        <img
+                          src={nomAvatar}
+                          alt={nomName}
+                          onError={() =>
+                            setBrokenAvatars((prev) => ({ ...prev, [nomId]: true }))
+                          }
+                          className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                        />
+                      ) : (
+                        <div className="w-full h-full relative flex flex-col items-center justify-center bg-gradient-to-br from-[#1B1635] via-[#121A2E] to-[#0B111E] p-4">
+                          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,rgba(168,85,247,0.18),transparent_65%)]" />
+                          <div className={`relative w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 flex items-center justify-center text-2xl sm:text-3xl font-black shadow-2xl ${
+                            isCurrentVote && !changeMode
+                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                              : isPendingSelection && !changeMode
+                              ? 'bg-purple-500/25 border-purple-400/60 text-purple-100'
+                              : 'bg-gradient-to-br from-purple-600/30 to-[#C5A15B]/25 border-[#C5A15B]/40 text-[#E1C58B]'
+                          }`}>
+                            {initialLetter}
+                          </div>
+                          <span className="relative mt-2.5 text-[10px] font-bold text-zinc-400/80">
+                            مرشح #{idx + 1}
+                          </span>
+                        </div>
+                      )}
 
-                    {/* Badge: original vote in change mode */}
-                    {isOriginalVoteInChangeMode && (
-                      <div className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-500/40 text-purple-300 text-[10px] font-bold">
-                        اختيارك الحالي
-                      </div>
-                    )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#121A2A] via-transparent to-black/25 pointer-events-none" />
 
-                    {/* Badge: new selection in change mode */}
-                    {isNewSelectionInChangeMode && (
-                      <div className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-blue-500/25 border border-blue-500/50 text-blue-300 text-[10px] font-black flex items-center gap-1">
-                        <ArrowLeftRight className="w-3 h-3" /> اختيار جديد
-                      </div>
-                    )}
-
-                    {/* Badge: pending selection (pre-first-vote) */}
-                    {isPendingSelection && !changeMode && (
-                      <div className="absolute top-3 left-3 w-7 h-7 rounded-full bg-purple-500 text-white flex items-center justify-center font-bold text-sm shadow-md">
-                        ✓
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-4 mt-1">
-                      {/* Avatar */}
-                      <div className={`w-14 h-14 rounded-2xl border flex items-center justify-center text-xl shrink-0 font-bold text-white shadow-inner overflow-hidden ${
-                        isCurrentVote && !changeMode
-                          ? 'bg-gradient-to-br from-emerald-600/30 to-[#C5A15B]/30 border-emerald-500/30'
-                          : isNewSelectionInChangeMode
-                          ? 'bg-gradient-to-br from-blue-600/30 to-purple-600/30 border-blue-500/30'
-                          : 'bg-gradient-to-br from-purple-600/30 to-[#C5A15B]/30 border-white/10'
-                      }`}>
-                        {nomAvatar && !brokenAvatars[nomId] ? (
-                          <img
-                            src={nomAvatar}
-                            alt={nomName}
-                            onError={() =>
-                              setBrokenAvatars((prev) => ({ ...prev, [nomId]: true }))
-                            }
-                            className="w-full h-full object-cover rounded-2xl"
-                          />
-                        ) : (
-                          <span>{idx + 1}</span>
+                      {/* Top-right Rank / Winner badge */}
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md border border-white/15 text-zinc-200 text-[10px] font-mono font-bold">
+                          #{idx + 1}
+                        </span>
+                        {isWinner && (
+                          <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-black shadow-md">
+                            🏆 الفائز
+                          </span>
                         )}
                       </div>
 
-                      {/* Info */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="font-extrabold text-base text-white truncate">{nomName}</h3>
-                          {isWinner && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/45 text-amber-300 text-[10px] font-black">
-                              🏆 الفائز
-                            </span>
-                          )}
-                          {n.userId && (
-                            <Link
-                              href={`/profile/${n.userId}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[#E1C58B] font-bold transition-colors"
-                            >
-                              👤 الملف الشخصي ↗
-                            </Link>
-                          )}
+                      {/* Top-left Selection / Vote status badge */}
+                      {isCurrentVote && !changeMode && (
+                        <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-emerald-500 text-black text-[10px] font-black flex items-center gap-1 shadow-md">
+                          <CheckCircle2 className="w-3 h-3" /> صوتك
                         </div>
+                      )}
+                      {isOriginalVoteInChangeMode && (
+                        <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-purple-500/85 text-white text-[10px] font-bold shadow">
+                          اختيارك الحالي
+                        </div>
+                      )}
+                      {isNewSelectionInChangeMode && (
+                        <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-blue-500 text-white text-[10px] font-black flex items-center gap-1 shadow-md">
+                          <ArrowLeftRight className="w-3 h-3" /> اختيار جديد
+                        </div>
+                      )}
+                      {isPendingSelection && !changeMode && (
+                        <div className="absolute top-2.5 left-2.5 w-7 h-7 rounded-full bg-purple-500 text-white flex items-center justify-center font-bold text-sm shadow-lg ring-2 ring-white/30">
+                          ✓
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Card Body */}
+                    <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+                      <div className="space-y-1.5">
+                        <h3 className="font-extrabold text-sm sm:text-base text-white line-clamp-1 leading-snug">
+                          {nomName}
+                        </h3>
 
                         {n.description && (
-                          <p className="text-xs text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
+                          <p className="text-[11px] sm:text-xs text-zinc-400 line-clamp-2 leading-relaxed">
                             {n.description}
                           </p>
                         )}
 
-                        {/* Progress bar — visible after voting or when tally is live */}
+                        {n.userId && (
+                          <Link
+                            href={`/profile/${n.userId}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] px-2.5 py-1 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-[#E1C58B] font-bold transition-colors"
+                          >
+                            <span>👤 الملف الشخصي</span>
+                            <span>↗</span>
+                          </Link>
+                        )}
+                      </div>
+
+                      {/* Footer: Progress + Click indicator */}
+                      <div className="space-y-2 pt-2 border-t border-white/10">
                         {(voted || changeMode || round.visibility !== 'hidden_until_close') && (
-                          <div className="mt-3 space-y-1.5">
-                            <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-                              <span>{percentage}%</span>
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono text-zinc-400">
+                              <span className="font-bold text-zinc-300">{percentage}%</span>
                               <span>{candidateVotes} صوت</span>
                             </div>
-                            <div className="w-full h-2 rounded-full bg-black/50 overflow-hidden border border-white/5">
+                            <div className="w-full h-1.5 rounded-full bg-black/60 overflow-hidden border border-white/5">
                               <motion.div
                                 initial={{ width: 0 }}
                                 animate={{ width: `${percentage}%` }}
@@ -694,10 +710,20 @@ export default function VotingPage() {
                                     ? 'bg-gradient-to-r from-blue-500 to-indigo-400'
                                     : isPendingSelection
                                     ? 'bg-gradient-to-r from-purple-500 to-indigo-400'
-                                    : 'bg-zinc-600'
+                                    : 'bg-zinc-500'
                                 }`}
                               />
                             </div>
+                          </div>
+                        )}
+
+                        {canClick && (
+                          <div className={`text-center py-1.5 rounded-xl text-[11px] font-bold transition-all ${
+                            isPendingSelection || isNewSelectionInChangeMode
+                              ? 'bg-purple-600 text-white shadow'
+                              : 'bg-white/5 text-zinc-300 group-hover:bg-purple-600/25 group-hover:text-purple-200'
+                          }`}>
+                            {isPendingSelection || isNewSelectionInChangeMode ? '✓ تم التحديد' : 'اختر للتصويت'}
                           </div>
                         )}
                       </div>
