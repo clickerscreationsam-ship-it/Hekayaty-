@@ -20,6 +20,76 @@ const router: IRouter = Router();
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function translateAuthError(rawError: any, mode: 'register' | 'login'): { status: number; message: string; code: string } {
+  const msg = String(rawError?.message || rawError || '').toLowerCase();
+  const status = Number((rawError as any)?.status || 0);
+  const pgCode = String((rawError as any)?.code || '');
+
+  if (
+    msg.includes('already') ||
+    msg.includes('registered') ||
+    msg.includes('exists') ||
+    msg.includes('duplicate') ||
+    status === 422 ||
+    pgCode === '23505' ||
+    pgCode === 'email_exists'
+  ) {
+    return {
+      status: 409,
+      code: 'EMAIL_EXISTS',
+      message: 'هذا البريد الإلكتروني مسجل بالفعل في منصة حكاياتي. يمكنك تسجيل الدخول مباشرة أو استعادة كلمة المرور.',
+    };
+  }
+
+  if (msg.includes('password') || msg.includes('weak') || msg.includes('least')) {
+    return {
+      status: 400,
+      code: 'WEAK_PASSWORD',
+      message: 'كلمة المرور غير مقبولة: يجب ألا تقل عن 8 خانات ويُفضل أن تحتوي على أحرف وأرقام.',
+    };
+  }
+
+  if (msg.includes('invalid') && msg.includes('email')) {
+    return {
+      status: 400,
+      code: 'INVALID_EMAIL',
+      message: 'صيغة البريد الإلكتروني غير صالحة. يرجى كتابة بريد إلكتروني صحيح.',
+    };
+  }
+
+  if (msg.includes('rate limit') || msg.includes('too many') || status === 429) {
+    return {
+      status: 429,
+      code: 'RATE_LIMITED',
+      message: 'تم إرسال عدة محاولات متتالية في وقت قصير. يرجى الانتظار دقيقة واحدة ثم المحاولة مجدداً.',
+    };
+  }
+
+  if (msg.includes('email not confirmed')) {
+    return {
+      status: 403,
+      code: 'EMAIL_NOT_CONFIRMED',
+      message: 'لم يتم تأكيد البريد الإلكتروني بعد. يرجى مراجعة بريدك الوارد لتفعيل الحساب.',
+    };
+  }
+
+  if (mode === 'login') {
+    return {
+      status: 401,
+      code: 'INVALID_CREDENTIALS',
+      message: 'البريد الإلكتروني أو كلمة المرور غير صحيحة. يرجى التحقق من البيانات أو استخدام «نسيت كلمة المرور؟».',
+    };
+  }
+
+  return {
+    status: 400,
+    code: 'REGISTER_FAILED',
+    message: rawError?.message
+      ? `تعذر إنشاء الحساب: ${rawError.message}`
+      : 'تعذر إنشاء الحساب في نظام التوثيق. يرجى التحقق من البيانات والمحاولة مرة أخرى.',
+  };
+}
+
 // ---------------------------------------------------------------------------
 // POST /api/auth/register (Rate-limited against automated spam / account stuffing)
 // ---------------------------------------------------------------------------
@@ -29,21 +99,32 @@ router.post('/register', authRegisterLimiter, async (req, res) => {
 
     if (!email || !password || !displayName) {
       return res.status(400).json({
-        error: 'جميع الحقول مطلوبة: البريد الإلكتروني، كلمة المرور، والاسم الكامل',
+        code: 'MISSING_FIELDS',
+        error: 'جميع الحقول مطلوبة: الاسم المعروض، البريد الإلكتروني، وكلمة المرور.',
       });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanName = String(displayName).trim();
+    if (cleanName.length < 2) {
+      return res.status(400).json({
+        code: 'INVALID_NAME',
+        error: 'يجب ألا يقل الاسم المعروض عن حرفين.',
+      });
+    }
+
+    const cleanEmail = String(email).toLowerCase().trim();
 
     if (!EMAIL_REGEX.test(cleanEmail)) {
       return res.status(400).json({
-        error: 'صيغة البريد الإلكتروني غير صالحة',
+        code: 'INVALID_EMAIL',
+        error: 'صيغة البريد الإلكتروني غير صالحة. تأكد من كتابته بشكل صحيح (مثال: name@example.com).',
       });
     }
 
-    if (password.length < 8) {
+    if (String(password).length < 8) {
       return res.status(400).json({
-        error: 'يجب ألا تقل كلمة المرور عن 8 خانات وتحتوي على مزيج من الأحرف والأرقام',
+        code: 'WEAK_PASSWORD',
+        error: 'يجب ألا تقل كلمة المرور عن 8 خانات ويُفضل مزجها بين الأحرف والأرقام.',
       });
     }
 
@@ -57,20 +138,17 @@ router.post('/register', authRegisterLimiter, async (req, res) => {
       password,
       email_confirm: true,
       user_metadata: {
-        displayName: displayName.trim(),
+        displayName: cleanName,
         role: assignedRole,
       },
     });
 
-    if (createError) {
-      if (
-        createError.message?.toLowerCase().includes('already') ||
-        (createError as any).status === 422 ||
-        (createError as any).code === '23505'
-      ) {
-        return res.status(409).json({ error: 'هذا البريد الإلكتروني مسجل بالفعل في منصة حكاياتي' });
-      }
-      return res.status(400).json({ error: createError.message || 'فشل إنشاء الحساب في نظام التوثيق' });
+    if (createError || !createData?.user) {
+      const translated = translateAuthError(createError, 'register');
+      return res.status(translated.status).json({
+        code: translated.code,
+        error: translated.message,
+      });
     }
 
     const userId = createData.user.id;
@@ -79,7 +157,7 @@ router.post('/register', authRegisterLimiter, async (req, res) => {
     await supabaseAdmin.from('profiles').upsert({
       id: userId,
       email: cleanEmail,
-      display_name: displayName.trim(),
+      display_name: cleanName,
       role: assignedRole,
       is_active: true,
       updated_at: new Date().toISOString(),
@@ -125,11 +203,18 @@ router.post('/login', authLoginLimiter, async (req, res) => {
 
     if (!email || !password) {
       return res.status(400).json({
-        error: 'يرجى إدخال البريد الإلكتروني وكلمة المرور',
+        code: 'MISSING_FIELDS',
+        error: 'يرجى إدخال البريد الإلكتروني وكلمة المرور.',
       });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = String(email).toLowerCase().trim();
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({
+        code: 'INVALID_EMAIL',
+        error: 'صيغة البريد الإلكتروني غير صالحة. يرجى كتابة بريد إلكتروني صحيح.',
+      });
+    }
 
     // Authenticate with Supabase
     const { data: signData, error: signError } = await supabaseAnon.auth.signInWithPassword({
@@ -138,8 +223,10 @@ router.post('/login', authLoginLimiter, async (req, res) => {
     });
 
     if (signError || !signData?.user || !signData?.session) {
-      return res.status(401).json({
-        error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة',
+      const translated = translateAuthError(signError, 'login');
+      return res.status(translated.status).json({
+        code: translated.code,
+        error: translated.message,
       });
     }
 
@@ -154,6 +241,7 @@ router.post('/login', authLoginLimiter, async (req, res) => {
 
     if (profile && profile.is_active === false) {
       return res.status(403).json({
+        code: 'ACCOUNT_DISABLED',
         error: 'تم تعطيل هذا الحساب. يرجى التواصل مع إدارة حكاياتي للاستفسار.',
       });
     }

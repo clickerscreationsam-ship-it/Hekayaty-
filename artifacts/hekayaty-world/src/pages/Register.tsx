@@ -82,6 +82,7 @@ export default function Register() {
   // Status
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [errorKind, setErrorKind] = useState<'none' | 'exists' | 'step1' | 'other'>('none');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const inputClass =
@@ -90,12 +91,29 @@ export default function Register() {
   // ── Step 1 validation ──────────────────────────────────────────
   const validateStep1 = () => {
     const errs: Record<string, string> = {};
-    if (!displayName.trim()) errs.displayName = 'الاسم مطلوب';
-    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errs.email = 'بريد إلكتروني غير صالح';
-    if (password.length < 8) errs.password = 'كلمة المرور يجب أن تكون 8 خانات على الأقل';
-    if (password !== confirmPassword) errs.confirmPassword = 'كلمتا المرور غير متطابقتين';
+    if (!displayName.trim()) {
+      errs.displayName = 'الاسم المعروض مطلوب';
+    } else if (displayName.trim().length < 2) {
+      errs.displayName = 'الاسم المعروض يجب أن يكون حرفين على الأقل';
+    }
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errs.email = 'يرجى إدخال بريد إلكتروني صحيح (مثال: name@example.com)';
+    }
+    if (password.length < 8) {
+      errs.password = 'كلمة المرور يجب أن تكون 8 خانات على الأقل';
+    }
+    if (password !== confirmPassword) {
+      errs.confirmPassword = 'كلمتا المرور غير متطابقتين';
+    }
     setFieldErrors(errs);
-    return Object.keys(errs).length === 0;
+    if (Object.keys(errs).length > 0) {
+      setError(Object.values(errs)[0]);
+      setErrorKind('step1');
+      return false;
+    }
+    setError('');
+    setErrorKind('none');
+    return true;
   };
 
   const handleStep1Next = (e: React.FormEvent) => {
@@ -107,18 +125,54 @@ export default function Register() {
   const handleSubmit = async () => {
     setLoading(true);
     setError('');
+    setErrorKind('none');
 
-    const res = await register({ email, password, displayName: displayName.trim(), role });
+    const res = await register({ email: email.trim(), password, displayName: displayName.trim(), role });
     if (res.success) {
       // Store new-user flag for welcome screen
       localStorage.setItem('hekayaty_new_user', 'true');
       setLocation('/welcome-aboard');
     } else {
-      const msg = res.error || '';
-      if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
-        setError('هذا البريد الإلكتروني مسجل بالفعل. يمكنك تسجيل الدخول مباشرة.');
+      const msg = (res.error || '').trim();
+      const lower = msg.toLowerCase();
+
+      if (
+        lower.includes('already') ||
+        lower.includes('registered') ||
+        lower.includes('exists') ||
+        msg.includes('مسجل بالفعل')
+      ) {
+        setError('هذا البريد الإلكتروني مسجل بالفعل في حكاياتي. يمكنك تسجيل الدخول مباشرة بحسابك أو استعادة كلمة المرور.');
+        setErrorKind('exists');
+      } else if (
+        lower.includes('password') ||
+        lower.includes('weak') ||
+        msg.includes('كلمة المرور') ||
+        msg.includes('8 خانات')
+      ) {
+        setError(msg || 'كلمة المرور غير صالحة: يجب ألا تقل عن 8 خانات.');
+        setErrorKind('step1');
+      } else if (
+        (lower.includes('invalid') && lower.includes('email')) ||
+        msg.includes('صيغة البريد') ||
+        msg.includes('الاسم المعروض') ||
+        msg.includes('جميع الحقول')
+      ) {
+        setError(msg);
+        setErrorKind('step1');
+      } else if (
+        lower.includes('failed to fetch') ||
+        lower.includes('network') ||
+        lower.includes('api error: 50')
+      ) {
+        setError('تعذر الاتصال بالخادم حالياً أو حدث عطل مؤقت في الخدمة. يرجى المحاولة مرة أخرى بعد قليل.');
+        setErrorKind('other');
+      } else if (msg) {
+        setError(msg);
+        setErrorKind('other');
       } else {
-        setError('تعذر إنشاء الحساب. يرجى المحاولة مرة أخرى.');
+        setError('تعذر إنشاء الحساب. يرجى التحقق من البيانات والمحاولة مرة أخرى.');
+        setErrorKind('other');
       }
       setLoading(false);
     }
@@ -153,11 +207,37 @@ export default function Register() {
           <motion.div
             initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
-            className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2 mb-4"
+            className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-300 text-xs space-y-2 mb-4"
             role="alert"
           >
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+              <span className="leading-relaxed">{error}</span>
+            </div>
+            {(errorKind === 'exists' || (errorKind === 'step1' && step === 2)) && (
+              <div className="flex flex-wrap items-center gap-2 pr-6 pt-1">
+                {errorKind === 'exists' && (
+                  <Link
+                    href="/login"
+                    className="px-3 py-1 rounded-lg bg-antique-gold/20 hover:bg-antique-gold/30 text-antique-gold font-bold transition-colors"
+                  >
+                    تسجيل الدخول الآن
+                  </Link>
+                )}
+                {step === 2 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStep(1);
+                      setErrorKind('none');
+                    }}
+                    className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-warm-ivory font-semibold transition-colors"
+                  >
+                    العودة لتعديل البيانات
+                  </button>
+                )}
+              </div>
+            )}
           </motion.div>
         )}
 

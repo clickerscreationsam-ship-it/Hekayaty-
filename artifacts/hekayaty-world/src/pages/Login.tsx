@@ -30,20 +30,32 @@ export default function Login() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
-      setError('يرجى إدخال البريد الإلكتروني وكلمة المرور');
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      setError('يرجى إدخال البريد الإلكتروني وكلمة المرور.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('صيغة البريد الإلكتروني غير صالحة. يرجى كتابة بريد إلكتروني صحيح.');
       return;
     }
     setLoading(true);
     setError('');
 
-    const res = await login({ email, password });
+    const res = await login({ email: cleanEmail, password });
     if (res.success) {
       setSuccess('تم تسجيل الدخول بنجاح…');
       setTimeout(() => setLocation(redirectPath), 600);
     } else {
-      // Never expose raw backend errors
-      setError('البريد الإلكتروني أو كلمة المرور غير صحيحة. يرجى المحاولة مجدداً.');
+      const msg = (res.error || '').trim();
+      const lower = msg.toLowerCase();
+      if (lower.includes('failed to fetch') || lower.includes('network') || lower.includes('api error: 50')) {
+        setError('تعذر الاتصال بالخادم حالياً. يرجى التحقق من اتصال الإنترنت والمحاولة مرة أخرى.');
+      } else if (msg) {
+        setError(msg);
+      } else {
+        setError('البريد الإلكتروني أو كلمة المرور غير صحيحة. يرجى المحاولة مجدداً.');
+      }
       setLoading(false);
     }
   };

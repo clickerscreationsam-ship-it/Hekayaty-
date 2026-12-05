@@ -86,8 +86,8 @@ export const authLoginLimiter = createRateLimiter({
 
 export const authRegisterLimiter = createRateLimiter({
   windowMs: 60 * 1000, // 1 minute
-  max: 3,              // 3 registration attempts per minute per IP
-  message: 'تم تجاوز الحد المسموح به لإنشاء الحسابات في الدقيقة. يرجى الانتظار قليلاً.',
+  max: 6,              // 6 registration attempts per minute per IP
+  message: 'تم تجاوز الحد المسموح به لإنشاء الحسابات في الدقيقة. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.',
 });
 
 export const authPasswordResetLimiter = createRateLimiter({
