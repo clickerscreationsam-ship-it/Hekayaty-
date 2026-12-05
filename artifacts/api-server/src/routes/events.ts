@@ -159,6 +159,9 @@ function normalizeNominees(nominees: any[]): any[] {
         id: stableId,
         name,
         description: n?.description ? String(n.description).trim() : '',
+        voteAdjustment: Number.isFinite(Number(n?.voteAdjustment))
+          ? Math.round(Number(n.voteAdjustment))
+          : 0,
         ...(n?.userId
           ? {
               userId: String(n.userId).trim(),
@@ -222,31 +225,45 @@ function hasDuplicateNomineeUsers(nominees: any[]): boolean {
 
 function tallyRoundVotes(roundMeta: any, roundVotes: any[]) {
   const nominees = Array.isArray(roundMeta?.nominees) ? roundMeta.nominees : [];
-  const tally: Record<string, number> = {};
+  const rawTally: Record<string, number> = {};
   const uniqueVoters = new Set<string>();
 
   roundVotes.forEach((v) => {
     if (v.user_id) uniqueVoters.add(v.user_id);
     const optId = v.metadata?.optionId ? String(v.metadata.optionId).trim() : '';
     if (optId) {
-      tally[optId] = (tally[optId] || 0) + 1;
+      rawTally[optId] = (rawTally[optId] || 0) + 1;
     }
   });
 
-  // Compute votes per nominee matching across id, name, title, or userId
+  const tally: Record<string, number> = {};
+  const realTally: Record<string, number> = {};
+
+  // Compute real + admin-adjusted votes per nominee matching across id, name, title, or userId
   const nomineeScores = nominees.map((nom: any) => {
     const keys = Array.from(new Set(getNomineeKeys(nom)));
     const primaryId = keys[0] || '';
-    let votes = 0;
+    let realVotes = 0;
     for (const k of keys) {
-      votes += tally[k] || 0;
+      realVotes += rawTally[k] || 0;
     }
-    if (primaryId && tally[primaryId] === undefined) {
-      tally[primaryId] = votes;
+    const adjustment =
+      typeof nom === 'object' && Number.isFinite(Number(nom?.voteAdjustment))
+        ? Math.round(Number(nom.voteAdjustment))
+        : 0;
+    const effectiveVotes = Math.max(0, realVotes + adjustment);
+
+    if (primaryId) {
+      tally[primaryId] = effectiveVotes;
+      realTally[primaryId] = realVotes;
     }
-    return { nom, primaryId, votes };
+    return { nom, primaryId, votes: effectiveVotes, realVotes, voteAdjustment: adjustment };
   });
 
+  const totalEffectiveVotes: number = nomineeScores.reduce(
+    (sum: number, s: any) => sum + s.votes,
+    0
+  );
   const maxVotes: number = nomineeScores.reduce((mx: number, s: any) => Math.max(mx, s.votes), 0);
   const winners =
     maxVotes > 0
@@ -259,14 +276,18 @@ function tallyRoundVotes(roundMeta: any, roundVotes: any[]) {
             userDisplayName: typeof s.nom === 'object' ? s.nom?.userDisplayName || null : null,
             avatarUrl: typeof s.nom === 'object' ? s.nom?.avatarUrl || s.nom?.image || null : null,
             votes: s.votes,
+            realVotes: s.realVotes,
+            voteAdjustment: s.voteAdjustment,
             percentage:
-              roundVotes.length > 0 ? Math.round((s.votes / roundVotes.length) * 100) : 0,
+              totalEffectiveVotes > 0 ? Math.round((s.votes / totalEffectiveVotes) * 100) : 0,
           }))
       : [];
 
   return {
     tally,
-    totalVotes: roundVotes.length,
+    realTally,
+    totalVotes: totalEffectiveVotes,
+    realTotalVotes: roundVotes.length,
     uniqueVoters: uniqueVoters.size,
     maxVotes,
     winners,
@@ -1126,17 +1147,18 @@ adminEventsRouter.get('/activities', async (req: any, res) => {
 
     const allLogs = logs || [];
 
-    // Also fetch vote logs to count totalVotes per voting round
+    // Fetch all cast vote logs (including user_id for unique voter count)
     const { data: voteLogs } = await supabaseAdmin
       .from('audit_logs')
-      .select('resource_id, metadata')
+      .select('resource_id, user_id, metadata')
       .eq('resource_type', 'vote');
 
-    const votesCountMap: Record<string, number> = {};
+    const votesByRound = new Map<string, any[]>();
     (voteLogs || []).forEach((v) => {
       const rId = v.resource_id || v.metadata?.roundId;
       if (rId) {
-        votesCountMap[rId] = (votesCountMap[rId] || 0) + 1;
+        if (!votesByRound.has(rId)) votesByRound.set(rId, []);
+        votesByRound.get(rId)!.push(v);
       }
     });
 
@@ -1149,14 +1171,29 @@ adminEventsRouter.get('/activities', async (req: any, res) => {
     });
     const adminProfileMap = await fetchProfilesMapByIds(allLinkedIds);
 
-    const votingRounds = rawRoundLogs.map((l) => ({
-      id: l.resource_id,
-      roundId: l.resource_id,
-      ...l.metadata,
-      nominees: applyProfilesToNominees(l.metadata?.nominees || [], adminProfileMap),
-      totalVotes: votesCountMap[l.resource_id] || 0,
-      createdAt: l.created_at,
-    }));
+    const votingRounds = rawRoundLogs.map((l) => {
+      const roundId = l.resource_id;
+      const hydratedNominees = applyProfilesToNominees(
+        l.metadata?.nominees || [],
+        adminProfileMap
+      );
+      const rVotes = votesByRound.get(roundId) || [];
+      const { tally, realTally, totalVotes, realTotalVotes } = tallyRoundVotes(
+        { ...l.metadata, nominees: hydratedNominees },
+        rVotes
+      );
+      return {
+        id: roundId,
+        roundId,
+        ...l.metadata,
+        nominees: hydratedNominees,
+        voteTally: tally,
+        realVoteTally: realTally,
+        totalVotes,
+        realTotalVotes,
+        createdAt: l.created_at,
+      };
+    });
 
     const competitions = allLogs
       .filter((l) => l.resource_type === 'competition')

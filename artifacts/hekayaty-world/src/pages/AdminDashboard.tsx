@@ -100,6 +100,7 @@ type NomineeDraft = {
   id?: string;
   name: string;
   description?: string;
+  voteAdjustment?: number;
   userId?: string | null;
   userEmail?: string | null;
   userDisplayName?: string | null;
@@ -134,6 +135,10 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
   const [showCreateVoting, setShowCreateVoting] = React.useState(false);
   const [showEditVoting, setShowEditVoting] = React.useState(false);
   const [editingVotingRound, setEditingVotingRound] = React.useState<any | null>(null);
+  const [showManageVotes, setShowManageVotes] = React.useState(false);
+  const [managingVotesRound, setManagingVotesRound] = React.useState<any | null>(null);
+  const [manageVotesNominees, setManageVotesNominees] = React.useState<NomineeDraft[]>([]);
+  const [targetPctInputs, setTargetPctInputs] = React.useState<Record<number, string>>({});
 
   const [showIssueAward, setShowIssueAward] = React.useState(false);
 
@@ -402,11 +407,14 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
     const noms: NomineeDraft[] = Array.isArray(rawNominees)
       ? rawNominees.map((n: any) =>
           typeof n === 'string'
-            ? { name: n, description: '' }
+            ? { name: n, description: '', voteAdjustment: 0 }
             : {
                 id: n.id,
                 name: n.name || n.title || '',
                 description: n.description || '',
+                voteAdjustment: Number.isFinite(Number(n.voteAdjustment))
+                  ? Math.round(Number(n.voteAdjustment))
+                  : 0,
                 userId: n.userId || null,
                 userEmail: n.userEmail || null,
                 userDisplayName: n.userDisplayName || null,
@@ -414,7 +422,7 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                 image: n.image || n.avatarUrl || null,
               }
         )
-      : [{ name: '', description: '' }];
+      : [{ name: '', description: '', voteAdjustment: 0 }];
 
     setEditVotingForm({
       title_ar: round.title_ar || round.metadata?.title_ar || '',
@@ -423,10 +431,66 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
       competition_name: round.competition_name || round.metadata?.competition_name || '',
       status: round.status || round.metadata?.status || 'open',
       visibility: round.visibility || round.metadata?.visibility || 'live',
-      nominees: noms.length > 0 ? noms : [{ name: '', description: '' }],
+      nominees: noms.length > 0 ? noms : [{ name: '', description: '', voteAdjustment: 0 }],
     });
     setNomineeUserSearch({});
     setShowEditVoting(true);
+  };
+
+  const getRealVotesForNominee = (round: any, nom: NomineeDraft): number => {
+    const realMap = round?.realVoteTally || {};
+    const keys = [nom.id, nom.name, nom.userId]
+      .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+      .map((v) => String(v).trim());
+    for (const k of keys) {
+      if (realMap[k] !== undefined) return Number(realMap[k]) || 0;
+    }
+    return 0;
+  };
+
+  const handleOpenManageVotes = (round: any) => {
+    setManagingVotesRound(round);
+    const rawNominees = round.nominees || round.metadata?.nominees || [];
+    const noms: NomineeDraft[] = Array.isArray(rawNominees)
+      ? rawNominees.map((n: any) =>
+          typeof n === 'string'
+            ? { name: n, description: '', voteAdjustment: 0 }
+            : {
+                id: n.id,
+                name: n.name || n.title || '',
+                description: n.description || '',
+                voteAdjustment: Number.isFinite(Number(n.voteAdjustment))
+                  ? Math.round(Number(n.voteAdjustment))
+                  : 0,
+                userId: n.userId || null,
+                userEmail: n.userEmail || null,
+                userDisplayName: n.userDisplayName || null,
+                avatarUrl: n.avatarUrl || n.image || null,
+                image: n.image || n.avatarUrl || null,
+              }
+        )
+      : [];
+    setManageVotesNominees(noms);
+    setTargetPctInputs({});
+    setShowManageVotes(true);
+  };
+
+  const handleSaveManagedVotes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!managingVotesRound) return;
+    setSubmitting(true);
+    try {
+      const roundId = managingVotesRound.id || managingVotesRound.roundId;
+      await api.adminUpdateVotingRound(roundId, { nominees: manageVotesNominees });
+      toast({ title: '✅ تم تحديث وضبط الأصوات والنسب المئوية بنجاح!' });
+      setShowManageVotes(false);
+      setManagingVotesRound(null);
+      refreshAll();
+    } catch (err: any) {
+      toast({ title: err.message || 'خطأ أثناء حفظ تعديلات الأصوات', variant: 'destructive' });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleUpdateVoting = async (e: React.FormEvent) => {
@@ -983,7 +1047,16 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                         <span>↗</span>
                       </a>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          onClick={() => handleOpenManageVotes(round)}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold transition-all flex items-center gap-1 shadow-sm"
+                          title="زيادة أو إنقاص أصوات ونسب المرشحين"
+                        >
+                          <span>⚖️</span>
+                          <span>الأصوات والنسب</span>
+                        </button>
+
                         <button
                           onClick={() => handleOpenEditVoting(round)}
                           className="px-3 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition-all flex items-center gap-1 shadow-sm"
@@ -1820,6 +1893,258 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
                   {submitting ? '⏳ جاري الحفظ...' : '💾 حفظ التعديلات وإضافة الخيارات'}
                 </button>
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MANAGE VOTES & PERCENTAGES MODAL ── */}
+      {showManageVotes && managingVotesRound && (
+        <div className={modalCls}>
+          <div className="bg-[#141E2E] border border-amber-500/35 rounded-2xl max-w-3xl w-full shadow-[0_25px_80px_rgba(0,0,0,0.9)] flex flex-col max-h-[90vh] overflow-hidden my-auto">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-[#162235] shrink-0">
+              <div>
+                <h3 className="text-lg font-bold text-[#E1C58B] flex items-center gap-2">
+                  <span>⚖️</span>
+                  <span>التحكم في الأصوات والنسب المئوية</span>
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  {managingVotesRound.title_ar || 'جولة التصويت'} — يمكنك زيادة أو إنقاص أصوات أي مرشح أو تحديد نسبة مستهدفة
+                </p>
+              </div>
+              <button
+                onClick={() => setShowManageVotes(false)}
+                className="text-zinc-400 hover:text-white text-xl leading-none"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveManagedVotes} className="overflow-y-auto flex-1 flex flex-col">
+              {(() => {
+                const computed = manageVotesNominees.map((nom, idx) => {
+                  const real = getRealVotesForNominee(managingVotesRound, nom);
+                  const adj = Number(nom.voteAdjustment || 0);
+                  const eff = Math.max(0, real + adj);
+                  return { nom, idx, real, adj, eff };
+                });
+                const totalEff = computed.reduce((s, r) => s + r.eff, 0);
+                const totalReal = computed.reduce((s, r) => s + r.real, 0);
+
+                const applyAdjustment = (idx: number, nextAdj: number) => {
+                  const copy = [...manageVotesNominees];
+                  copy[idx] = { ...copy[idx], voteAdjustment: Math.round(nextAdj) };
+                  setManageVotesNominees(copy);
+                };
+
+                const applyTargetPercentage = (idx: number, rawPctStr: string) => {
+                  const pct = Math.max(0, Math.min(100, Number(rawPctStr)));
+                  if (Number.isNaN(pct)) return;
+                  const row = computed[idx];
+                  const othersEff = totalEff - row.eff;
+                  let targetEff = 0;
+                  if (pct <= 0) {
+                    targetEff = 0;
+                  } else if (othersEff <= 0) {
+                    targetEff = Math.max(10, row.real || 10);
+                  } else if (pct >= 100) {
+                    targetEff = Math.max(100, othersEff * 200);
+                  } else {
+                    targetEff = Math.round((pct * othersEff) / (100 - pct));
+                  }
+                  applyAdjustment(idx, targetEff - row.real);
+                };
+
+                return (
+                  <>
+                    <div className="p-6 space-y-4 overflow-y-auto">
+                      {/* Summary Telemetry */}
+                      <div className="grid grid-cols-3 gap-3 p-3.5 rounded-2xl bg-[#0B1320] border border-zinc-800 text-center">
+                        <div>
+                          <span className="text-[11px] text-zinc-400 block">إجمالي الأصوات المعروض</span>
+                          <strong className="text-lg font-black text-[#E1C58B] font-mono">{totalEff}</strong>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-zinc-400 block">الأصوات الحقيقية للأعضاء</span>
+                          <strong className="text-lg font-black text-emerald-400 font-mono">{totalReal}</strong>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-zinc-400 block">صافي تعديل الإدارة</span>
+                          <strong className="text-lg font-black text-purple-300 font-mono">
+                            {totalEff - totalReal >= 0 ? `+${totalEff - totalReal}` : totalEff - totalReal}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        {computed.map(({ nom, idx, real, adj, eff }) => {
+                          const pct = totalEff > 0 ? Math.round((eff / totalEff) * 100) : 0;
+                          return (
+                            <div
+                              key={nom.id || idx}
+                              className="p-4 rounded-2xl bg-[#0B1320] border border-zinc-800 hover:border-amber-500/35 transition-all space-y-3"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {(nom.avatarUrl || nom.image) ? (
+                                    <img
+                                      src={nom.avatarUrl || nom.image || ''}
+                                      alt={nom.name}
+                                      className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
+                                    />
+                                  ) : (
+                                    <span className="w-10 h-10 rounded-xl bg-purple-600/20 border border-purple-500/30 text-purple-200 font-bold text-sm flex items-center justify-center shrink-0">
+                                      {idx + 1}
+                                    </span>
+                                  )}
+                                  <div className="min-w-0">
+                                    <h4 className="font-extrabold text-sm text-white truncate">{nom.name}</h4>
+                                    <div className="flex items-center gap-2 text-[11px] text-zinc-400 font-mono">
+                                      <span>حقيقي: {real}</span>
+                                      <span>•</span>
+                                      <span className={adj > 0 ? 'text-emerald-400' : adj < 0 ? 'text-rose-400' : ''}>
+                                        تعديل: {adj > 0 ? `+${adj}` : adj}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="text-left">
+                                  <span className="text-base font-black text-[#E1C58B] font-mono">
+                                    {eff} صوت
+                                  </span>
+                                  <span className="mr-2 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-black font-mono">
+                                    {pct}%
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Live Bar */}
+                              <div className="w-full h-2 rounded-full bg-black/60 overflow-hidden border border-white/5">
+                                <div
+                                  className="h-full rounded-full bg-gradient-to-r from-[#087C7B] via-[#C5A15B] to-[#E5C77D] transition-all duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+
+                              {/* Vote +/- Controls & Target % */}
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {[-10, -5, -1].map((delta) => (
+                                    <button
+                                      key={delta}
+                                      type="button"
+                                      onClick={() => {
+                                        const minAdj = -real;
+                                        applyAdjustment(idx, Math.max(minAdj, adj + delta));
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-800/70 text-rose-300 border border-rose-500/30 text-xs font-mono font-bold transition-colors"
+                                    >
+                                      {delta}
+                                    </button>
+                                  ))}
+                                  <input
+                                    type="number"
+                                    value={adj}
+                                    onChange={(e) => {
+                                      const val = parseInt(e.target.value || '0', 10);
+                                      applyAdjustment(idx, Number.isNaN(val) ? 0 : val);
+                                    }}
+                                    className="w-20 bg-[#141E2E] border border-[#2B3B52] rounded-lg px-2 py-1 text-center text-xs font-mono text-white focus:outline-none focus:border-[#C5A15B]"
+                                    dir="ltr"
+                                    title="تعديل الأصوات (+ زيادة أو - إنقاص)"
+                                  />
+                                  {[1, 5, 10].map((delta) => (
+                                    <button
+                                      key={delta}
+                                      type="button"
+                                      onClick={() => applyAdjustment(idx, adj + delta)}
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-800/70 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-bold transition-colors"
+                                    >
+                                      +{delta}
+                                    </button>
+                                  ))}
+                                  {adj !== 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => applyAdjustment(idx, 0)}
+                                      className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-semibold"
+                                    >
+                                      تصفير
+                                    </button>
+                                  )}
+                                </div>
+
+                                {/* Target % helper */}
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[11px] text-zinc-400">نسبة %:</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    placeholder={String(pct)}
+                                    value={targetPctInputs[idx] ?? ''}
+                                    onChange={(e) =>
+                                      setTargetPctInputs((prev) => ({
+                                        ...prev,
+                                        [idx]: e.target.value,
+                                      }))
+                                    }
+                                    className="w-16 bg-[#141E2E] border border-[#2B3B52] rounded-lg px-2 py-1 text-center text-xs font-mono text-white focus:outline-none focus:border-amber-400"
+                                    dir="ltr"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const raw = targetPctInputs[idx];
+                                      if (raw !== undefined && raw !== '') {
+                                        applyTargetPercentage(idx, raw);
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 text-[11px] font-bold"
+                                  >
+                                    تطبيق %
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="px-6 py-4 border-t border-zinc-800 bg-[#162235] flex items-center justify-between gap-3 shrink-0 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setManageVotesNominees((prev) =>
+                            prev.map((n) => ({ ...n, voteAdjustment: 0 }))
+                          )
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold"
+                      >
+                        إعادة ضبط جميع التعديلات (0)
+                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowManageVotes(false)}
+                          className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm font-semibold"
+                        >
+                          إلغاء
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={submitting}
+                          className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#C5A15B] to-[#E5C77D] text-black text-sm font-extrabold shadow-lg disabled:opacity-50 transition-all"
+                        >
+                          {submitting ? '⏳ جاري الحفظ...' : '💾 حفظ الأصوات والنسب'}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </form>
           </div>
         </div>
