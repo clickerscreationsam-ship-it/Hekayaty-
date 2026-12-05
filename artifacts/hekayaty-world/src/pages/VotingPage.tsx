@@ -35,6 +35,7 @@ export default function VotingPage() {
   const [changeMode, setChangeMode] = useState(false);
   // tracks whether the latest action was a vote change
   const [wasChanged, setWasChanged] = useState(false);
+  const [brokenAvatars, setBrokenAvatars] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!slug) return;
@@ -634,8 +635,15 @@ export default function VotingPage() {
                           ? 'bg-gradient-to-br from-blue-600/30 to-purple-600/30 border-blue-500/30'
                           : 'bg-gradient-to-br from-purple-600/30 to-[#C5A15B]/30 border-white/10'
                       }`}>
-                        {nomAvatar ? (
-                          <img src={nomAvatar} alt={nomName} className="w-full h-full object-cover rounded-2xl" />
+                        {nomAvatar && !brokenAvatars[nomId] ? (
+                          <img
+                            src={nomAvatar}
+                            alt={nomName}
+                            onError={() =>
+                              setBrokenAvatars((prev) => ({ ...prev, [nomId]: true }))
+                            }
+                            className="w-full h-full object-cover rounded-2xl"
+                          />
                         ) : (
                           <span>{idx + 1}</span>
                         )}

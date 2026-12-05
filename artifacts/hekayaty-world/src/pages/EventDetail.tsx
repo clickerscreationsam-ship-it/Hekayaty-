@@ -514,14 +514,29 @@ export default function EventDetail() {
                         <div className="space-y-2 pt-2">
                           <span className="text-xs font-bold text-zinc-400 block">المرشحون في هذه الجولة:</span>
                           <div className="grid grid-cols-2 gap-2">
-                            {round.nominees.map((n: any, idx: number) => (
-                              <div
-                                key={idx}
-                                className="p-2.5 rounded-xl bg-black/40 border border-white/5 text-xs font-semibold text-zinc-200 truncate"
-                              >
-                                {n.name || n.title || `مرشح #${idx + 1}`}
-                              </div>
-                            ))}
+                            {round.nominees.map((n: any, idx: number) => {
+                              const thumb = n.avatarUrl || n.image;
+                              const label = n.name || n.title || `مرشح #${idx + 1}`;
+                              return (
+                                <div
+                                  key={idx}
+                                  className="p-2.5 rounded-xl bg-black/40 border border-white/5 text-xs font-semibold text-zinc-200 flex items-center gap-2 min-w-0"
+                                >
+                                  {thumb ? (
+                                    <img
+                                      src={thumb}
+                                      alt={label}
+                                      className="w-6 h-6 rounded-full object-cover shrink-0 border border-white/15"
+                                    />
+                                  ) : (
+                                    <span className="w-6 h-6 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                      {idx + 1}
+                                    </span>
+                                  )}
+                                  <span className="truncate">{label}</span>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       )}

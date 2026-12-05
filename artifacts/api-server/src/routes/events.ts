@@ -173,6 +173,41 @@ function normalizeNominees(nominees: any[]): any[] {
     .filter(Boolean);
 }
 
+async function fetchProfilesMapByIds(userIds: string[]) {
+  const uniqueIds = Array.from(new Set(userIds.map((id) => String(id || '').trim()).filter(Boolean)));
+  const map = new Map<string, { display_name?: string | null; avatar_url?: string | null }>();
+  if (uniqueIds.length === 0) return map;
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('id, display_name, avatar_url')
+    .in('id', uniqueIds);
+  (data || []).forEach((p: any) => {
+    map.set(String(p.id), p);
+  });
+  return map;
+}
+
+function applyProfilesToNominees(
+  nominees: any[],
+  profileMap: Map<string, { display_name?: string | null; avatar_url?: string | null }>
+) {
+  if (!Array.isArray(nominees)) return [];
+  return nominees.map((n: any) => {
+    if (!n || typeof n !== 'object' || !n.userId) return n;
+    const p = profileMap.get(String(n.userId));
+    if (!p) return n;
+    const liveName = p.display_name?.trim() || n.name;
+    const liveAvatar = p.avatar_url || n.avatarUrl || n.image || null;
+    return {
+      ...n,
+      name: liveName,
+      userDisplayName: liveName,
+      avatarUrl: liveAvatar,
+      image: liveAvatar,
+    };
+  });
+}
+
 function hasDuplicateNomineeUsers(nominees: any[]): boolean {
   const seen = new Set<string>();
   for (const n of nominees) {
@@ -370,34 +405,45 @@ async function getEventHydrated(idOrSlug: string) {
     if (c.id) compNameById.set(c.id, c.name_ar || c.title_ar || '');
   });
 
-  // Filter voting rounds
-  const votingRounds = allLogs
-    .filter((l) => l.resource_type === 'voting_round' && (l.metadata?.eventId === eventId || l.resource_id.startsWith(eventId)))
-    .map((l) => {
-      const roundId = l.resource_id;
-      const roundVotes = allLogs.filter(
-        (v) => v.resource_type === 'vote' && (v.resource_id === roundId || v.metadata?.roundId === roundId)
-      );
-
-      const { tally, totalVotes, uniqueVoters, winners } = tallyRoundVotes(l.metadata, roundVotes);
-      const linkedCompName =
-        (l.metadata?.competition_id && compNameById.get(l.metadata.competition_id)) ||
-        l.metadata?.competition_name ||
-        l.metadata?.title_ar;
-
-      return {
-        id: roundId,
-        ...l.metadata,
-        competitionName: linkedCompName,
-        totalVotes,
-        uniqueVoters,
-        voteTally: tally,
-        eventFinished: finishInfo.finished,
-        eventFinishedAt: finishInfo.finishedAt,
-        winners: finishInfo.finished ? winners : [],
-        createdAt: l.created_at,
-      };
+  const rawVotingRoundLogs = allLogs.filter(
+    (l) => l.resource_type === 'voting_round' && (l.metadata?.eventId === eventId || l.resource_id.startsWith(eventId))
+  );
+  const linkedUserIds: string[] = [];
+  rawVotingRoundLogs.forEach((l) => {
+    (l.metadata?.nominees || []).forEach((n: any) => {
+      if (n?.userId) linkedUserIds.push(n.userId);
     });
+  });
+  const profileMap = await fetchProfilesMapByIds(linkedUserIds);
+
+  // Filter voting rounds
+  const votingRounds = rawVotingRoundLogs.map((l) => {
+    const roundId = l.resource_id;
+    const roundVotes = allLogs.filter(
+      (v) => v.resource_type === 'vote' && (v.resource_id === roundId || v.metadata?.roundId === roundId)
+    );
+    const hydratedNominees = applyProfilesToNominees(l.metadata?.nominees || [], profileMap);
+    const hydratedMeta = { ...l.metadata, nominees: hydratedNominees };
+
+    const { tally, totalVotes, uniqueVoters, winners } = tallyRoundVotes(hydratedMeta, roundVotes);
+    const linkedCompName =
+      (l.metadata?.competition_id && compNameById.get(l.metadata.competition_id)) ||
+      l.metadata?.competition_name ||
+      l.metadata?.title_ar;
+
+    return {
+      id: roundId,
+      ...hydratedMeta,
+      competitionName: linkedCompName,
+      totalVotes,
+      uniqueVoters,
+      voteTally: tally,
+      eventFinished: finishInfo.finished,
+      eventFinishedAt: finishInfo.finishedAt,
+      winners: finishInfo.finished ? winners : [],
+      createdAt: l.created_at,
+    };
+  });
 
   const votingWinners = finishInfo.finished
     ? votingRounds.flatMap((vr: any) =>
@@ -521,7 +567,7 @@ eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
         carnivalName: parentEvent.title_ar || 'كرنفال حكاياتي',
         competitionName: linkedCompName || roundMeta.title_ar || 'مسابقة تصويت حكاياتي',
         votingTitle: roundMeta.title_ar || 'جولة تصويت',
-        nomineeName: userWin.name,
+        nomineeName: profile?.display_name?.trim() || userWin.name,
         votesCount: userWin.votes,
         totalVotes,
         percentage: userWin.percentage,
@@ -608,16 +654,24 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
       return res.status(404).json({ error: 'جولة التصويت غير موجودة أو لم تبدأ بعد.' });
     }
 
-    // Fetch all votes for this round
-    const { data: voteLogs } = await supabaseAdmin
-      .from('audit_logs')
-      .select('*')
-      .eq('resource_type', 'vote')
-      .eq('resource_id', roundId);
+    // Fetch all votes & live profile details for linked nominees
+    const rawNominees = roundLog.metadata?.nominees || [];
+    const linkedIds = rawNominees.map((n: any) => n?.userId).filter(Boolean);
+    const [{ data: voteLogs }, profileMap] = await Promise.all([
+      supabaseAdmin
+        .from('audit_logs')
+        .select('*')
+        .eq('resource_type', 'vote')
+        .eq('resource_id', roundId),
+      fetchProfilesMapByIds(linkedIds),
+    ]);
+
+    const hydratedNominees = applyProfilesToNominees(rawNominees, profileMap);
+    const hydratedMeta = { ...roundLog.metadata, nominees: hydratedNominees };
 
     const roundVotes = voteLogs || [];
     const { tally, totalVotes, uniqueVoters, winners } = tallyRoundVotes(
-      roundLog.metadata,
+      hydratedMeta,
       roundVotes
     );
 
@@ -674,8 +728,8 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
 
     const roundData = {
       id: roundLog.resource_id,
-      ...roundLog.metadata,
-      metadata: roundLog.metadata,
+      ...hydratedMeta,
+      metadata: hydratedMeta,
       eventTitle: parentEvent?.title_ar || null,
       eventSlug: parentEvent?.slug || parentEvent?.id || evId || null,
       eventFinished,
@@ -961,15 +1015,23 @@ adminEventsRouter.get('/activities', async (req: any, res) => {
       }
     });
 
-    const votingRounds = allLogs
-      .filter((l) => l.resource_type === 'voting_round')
-      .map((l) => ({
-        id: l.resource_id,
-        roundId: l.resource_id,
-        ...l.metadata,
-        totalVotes: votesCountMap[l.resource_id] || 0,
-        createdAt: l.created_at,
-      }));
+    const rawRoundLogs = allLogs.filter((l) => l.resource_type === 'voting_round');
+    const allLinkedIds: string[] = [];
+    rawRoundLogs.forEach((l) => {
+      (l.metadata?.nominees || []).forEach((n: any) => {
+        if (n?.userId) allLinkedIds.push(n.userId);
+      });
+    });
+    const adminProfileMap = await fetchProfilesMapByIds(allLinkedIds);
+
+    const votingRounds = rawRoundLogs.map((l) => ({
+      id: l.resource_id,
+      roundId: l.resource_id,
+      ...l.metadata,
+      nominees: applyProfilesToNominees(l.metadata?.nominees || [], adminProfileMap),
+      totalVotes: votesCountMap[l.resource_id] || 0,
+      createdAt: l.created_at,
+    }));
 
     const competitions = allLogs
       .filter((l) => l.resource_type === 'competition')
