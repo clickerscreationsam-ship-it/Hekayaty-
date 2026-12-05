@@ -5,6 +5,7 @@ import { SEOHead } from '@/components/common/SEOHead';
 import { CinematicEventBanner } from '@/components/common/CinematicEventBanner';
 import { DailyMysterySection } from '@/components/common/DailyMysterySection';
 import { HekayatySeriesSection } from '@/components/common/HekayatySeriesSection';
+import { HomeVotingTopWritersSection } from '@/components/common/HomeVotingTopWritersSection';
 import { HomeSubscriptionSection } from '@/components/common/HomeSubscriptionSection';
 import { api } from '@/lib/api';
 import {
@@ -164,6 +165,9 @@ export default function Home() {
 
       {/* 1.8 DYNAMIC DAILY MYSTERY EXPERIENCE */}
       <DailyMysterySection />
+
+      {/* 1.85 TOP 5 WRITERS VOTING SPOTLIGHT */}
+      <HomeVotingTopWritersSection />
 
       {/* 1.9 SUBSCRIPTION PACKAGES SHOWCASE */}
       <HomeSubscriptionSection />

@@ -595,6 +595,131 @@ eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
   }
 });
 
+// GET /api/events/voting-spotlight — Top 5 ranked nominees for Home showcase
+eventsRouter.get('/voting-spotlight', async (_req, res) => {
+  try {
+    const [allEvents, { data: logs }] = await Promise.all([
+      resolveAllEventsMap(),
+      supabaseAdmin
+        .from('audit_logs')
+        .select('*')
+        .in('resource_type', ['voting_round', 'vote'])
+        .order('created_at', { ascending: false }),
+    ]);
+
+    const allLogs = logs || [];
+    const roundLogs = allLogs.filter((l) => l.resource_type === 'voting_round');
+    const voteLogs = allLogs.filter((l) => l.resource_type === 'vote');
+
+    if (roundLogs.length === 0) {
+      return res.json({ round: null, topWriters: [] });
+    }
+
+    const eventById = new Map<string, any>();
+    allEvents.forEach((ev) => {
+      if (ev.id) eventById.set(ev.id, ev);
+      if (ev.slug) eventById.set(ev.slug, ev);
+    });
+
+    // Build scored candidate list of rounds, preferring open & visible rounds
+    const candidates = roundLogs
+      .map((rLog) => {
+        const meta = rLog.metadata || {};
+        const parentEvent = meta.eventId ? eventById.get(meta.eventId) : null;
+        if (meta.eventId && !parentEvent) return null; // skip rounds whose event was deleted
+        const roundId = rLog.resource_id;
+        const rVotes = voteLogs.filter(
+          (v) => v.resource_id === roundId || v.metadata?.roundId === roundId
+        );
+        const isOpen = (meta.status || 'open') === 'open' && !parentEvent?.isFinished;
+        const isHidden = meta.visibility === 'hidden_until_close' && isOpen;
+        const hasLinkedUsers = Array.isArray(meta.nominees) && meta.nominees.some((n: any) => n?.userId);
+        return {
+          rLog,
+          meta,
+          parentEvent,
+          roundId,
+          rVotes,
+          isOpen,
+          isHidden,
+          hasLinkedUsers,
+        };
+      })
+      .filter((c): c is NonNullable<typeof c> => Boolean(c) && Array.isArray(c!.meta?.nominees) && c!.meta.nominees.length > 0);
+
+    // Filter out rounds currently hiding results while open if a visible round exists
+    const visibleCandidates = candidates.filter((c) => !c.isHidden);
+    const pool = visibleCandidates.length > 0 ? visibleCandidates : candidates;
+    if (pool.length === 0) {
+      return res.json({ round: null, topWriters: [] });
+    }
+
+    // Prioritize open rounds, then linked-user rounds, then most votes, then newest
+    pool.sort((a, b) => {
+      if (a.isOpen !== b.isOpen) return a.isOpen ? -1 : 1;
+      if (a.hasLinkedUsers !== b.hasLinkedUsers) return a.hasLinkedUsers ? -1 : 1;
+      if (b.rVotes.length !== a.rVotes.length) return b.rVotes.length - a.rVotes.length;
+      return new Date(b.rLog.created_at).getTime() - new Date(a.rLog.created_at).getTime();
+    });
+
+    const chosen = pool[0];
+    const linkedIds = (chosen.meta.nominees || []).map((n: any) => n?.userId).filter(Boolean);
+    const profileMap = await fetchProfilesMapByIds(linkedIds);
+    const hydratedNominees = applyProfilesToNominees(chosen.meta.nominees || [], profileMap);
+    const hydratedMeta = { ...chosen.meta, nominees: hydratedNominees };
+
+    const { tally, totalVotes } = tallyRoundVotes(hydratedMeta, chosen.rVotes);
+
+    const ranked = hydratedNominees
+      .map((nom: any, idx: number) => {
+        const nomId = String(nom?.id || nom?.name || nom?.title || '').trim();
+        const keys = Array.from(new Set(getNomineeKeys(nom)));
+        const votes =
+          nomId && tally[nomId] !== undefined
+            ? tally[nomId]
+            : keys.reduce((acc, k) => acc + (tally[k] || 0), 0);
+        const percentage = totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0;
+        return {
+          rank: 0,
+          origIdx: idx,
+          id: nomId || `nom-${idx}`,
+          name: typeof nom === 'string' ? nom : nom.name || nom.title || 'مبدع حكاياتي',
+          description: typeof nom === 'object' ? nom.description || '' : '',
+          userId: typeof nom === 'object' ? nom.userId || null : null,
+          avatarUrl: typeof nom === 'object' ? nom.avatarUrl || nom.image || null : null,
+          votes,
+          percentage,
+        };
+      })
+      .sort((a: any, b: any) => {
+        if (b.votes !== a.votes) return b.votes - a.votes;
+        return a.origIdx - b.origIdx;
+      })
+      .slice(0, 5)
+      .map((item: any, i: number) => ({
+        ...item,
+        rank: i + 1,
+      }));
+
+    return res.json({
+      round: {
+        id: chosen.roundId,
+        title_ar: chosen.meta.title_ar || 'تصويت حكاياتي الجماهيري',
+        title_en: chosen.meta.title_en || '',
+        eventTitle: chosen.parentEvent?.title_ar || 'فعاليات حكاياتي',
+        eventSlug: chosen.parentEvent?.slug || chosen.parentEvent?.id || chosen.meta.eventId || '',
+        totalVotes,
+        totalNominees: hydratedNominees.length,
+        isOpen: chosen.isOpen,
+        eventFinished: Boolean(chosen.parentEvent?.isFinished),
+      },
+      topWriters: ranked,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر تحميل متصدري التصويت' });
+  }
+});
+
 // GET /api/events/awards/verify/:certId — Public Certificate Verification (must be before /:slug)
 eventsRouter.get('/awards/verify/:certId', async (req, res) => {
   try {

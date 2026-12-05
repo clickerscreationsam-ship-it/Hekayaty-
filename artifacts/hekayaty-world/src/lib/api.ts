@@ -597,6 +597,13 @@ export const api = {
   async getVotingRound(roundId: string): Promise<any | null> {
     return safeFetch<any>(`${BASE_URL}/events/voting-rounds/${roundId}`, {}, null);
   },
+  async getVotingSpotlight(): Promise<{ round: any | null; topWriters: any[] }> {
+    return safeFetch<{ round: any | null; topWriters: any[] }>(
+      `${BASE_URL}/events/voting-spotlight`,
+      {},
+      { round: null, topWriters: [] }
+    );
+  },
   async getUserVotingWins(userId: string): Promise<{ user: any; wins: any[] }> {
     return safeFetch<{ user: any; wins: any[] }>(
       `${BASE_URL}/events/users/${encodeURIComponent(userId)}/voting-wins`,
