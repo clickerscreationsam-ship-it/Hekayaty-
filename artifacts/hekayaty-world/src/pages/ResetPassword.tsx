@@ -36,6 +36,11 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import {
+  clearCapturedRecovery,
+  getCapturedRecoveryInput,
+  subscribeRecoveryEvent,
+} from '@/lib/recovery';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 
 // ─── Password strength ────────────────────────────────────────────────────────
@@ -91,23 +96,99 @@ export default function ResetPassword() {
 
     async function detectRecovery() {
       try {
-        const hash = window.location.hash;
-        const search = window.location.search;
+        const captured = getCapturedRecoveryInput();
+        const hash = captured.hash || window.location.hash;
+        const search = captured.search || window.location.search;
+        const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+        const searchParams = new URLSearchParams(search);
 
-        // ── PKCE flow: ?code=... ─────────────────────────────────────────────
-        const codeParam = new URLSearchParams(search).get('code');
+        // ── 1. Error params in hash or query (e.g. otp_expired / access_denied) ──
+        const urlError = hashParams.get('error') || searchParams.get('error') || '';
+        const urlErrorCode = hashParams.get('error_code') || searchParams.get('error_code') || '';
+        const urlErrorDesc = (
+          hashParams.get('error_description') ||
+          searchParams.get('error_description') ||
+          ''
+        ).toLowerCase();
+
+        if (urlError || urlErrorCode) {
+          window.history.replaceState({}, '', window.location.pathname);
+          clearCapturedRecovery();
+          if (cancelled) return;
+          if (
+            urlErrorCode === 'otp_expired' ||
+            urlError === 'access_denied' ||
+            urlErrorDesc.includes('expired') ||
+            urlErrorDesc.includes('invalid')
+          ) {
+            setRecoveryState('expired');
+          } else {
+            setRecoveryState('invalid');
+          }
+          return;
+        }
+
+        // ── 2. Boot-level PASSWORD_RECOVERY session already captured ─────────
+        if (captured.eventSession) {
+          window.history.replaceState({}, '', window.location.pathname);
+          clearCapturedRecovery();
+          if (!cancelled) setRecoveryState('ready');
+          return;
+        }
+
+        // ── 3. Token-hash OTP recovery (?token_hash=...&type=recovery) ───────
+        const tokenHash = searchParams.get('token_hash');
+        const queryType = searchParams.get('type');
+        if (tokenHash && queryType === 'recovery') {
+          const { data, error: otpError } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: 'recovery',
+          });
+          if (cancelled) return;
+          if (otpError || !data?.session) {
+            const { data: existing } = await supabase.auth.getSession();
+            if (cancelled) return;
+            if (existing?.session) {
+              window.history.replaceState({}, '', window.location.pathname);
+              clearCapturedRecovery();
+              setRecoveryState('ready');
+              return;
+            }
+            window.history.replaceState({}, '', window.location.pathname);
+            clearCapturedRecovery();
+            setRecoveryState('expired');
+            return;
+          }
+          window.history.replaceState({}, '', window.location.pathname);
+          clearCapturedRecovery();
+          setRecoveryState('ready');
+          return;
+        }
+
+        // ── 4. PKCE flow: ?code=... ──────────────────────────────────────────
+        const codeParam = searchParams.get('code');
         if (codeParam) {
           const { data, error: exchError } = await supabase.auth.exchangeCodeForSession(codeParam);
           if (cancelled) return;
           if (exchError || !data?.session) {
+            // detectSessionInUrl on client boot may have already exchanged the code
+            const { data: existing } = await supabase.auth.getSession();
+            if (cancelled) return;
+            if (existing?.session?.user) {
+              window.history.replaceState({}, '', window.location.pathname);
+              clearCapturedRecovery();
+              setRecoveryState('ready');
+              return;
+            }
             console.error('[ResetPassword] PKCE exchange failed:', exchError?.message);
+            window.history.replaceState({}, '', window.location.pathname);
+            clearCapturedRecovery();
             setRecoveryState('expired');
             return;
           }
-          // Confirm it is a recovery session
           if (data.session.user) {
-            // Clean the code from the URL to prevent reuse on refresh
             window.history.replaceState({}, '', window.location.pathname);
+            clearCapturedRecovery();
             setRecoveryState('ready');
           } else {
             setRecoveryState('invalid');
@@ -115,15 +196,14 @@ export default function ResetPassword() {
           return;
         }
 
-        // ── Implicit flow: #access_token=...&type=recovery ───────────────────
-        if (hash && hash.includes('access_token=')) {
-          const params = new URLSearchParams(hash.replace(/^#/, ''));
-          const accessToken = params.get('access_token');
-          const refreshToken = params.get('refresh_token');
-          const type = params.get('type');
-
-          if (type !== 'recovery' || !accessToken || !refreshToken) {
+        // ── 5. Implicit flow: #access_token=...&type=recovery ────────────────
+        const accessToken = hashParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token');
+        const hashType = hashParams.get('type');
+        if (accessToken) {
+          if (hashType !== 'recovery' || !refreshToken) {
             if (cancelled) return;
+            clearCapturedRecovery();
             setRecoveryState('invalid');
             return;
           }
@@ -135,43 +215,78 @@ export default function ResetPassword() {
 
           if (cancelled) return;
           if (sessError || !data?.session) {
+            const { data: existing } = await supabase.auth.getSession();
+            if (cancelled) return;
+            if (existing?.session) {
+              window.history.replaceState({}, '', window.location.pathname);
+              clearCapturedRecovery();
+              setRecoveryState('ready');
+              return;
+            }
             console.error('[ResetPassword] Session establishment failed:', sessError?.message);
+            window.history.replaceState({}, '', window.location.pathname);
+            clearCapturedRecovery();
             setRecoveryState('expired');
             return;
           }
 
-          // Clean hash from URL to prevent token exposure in browser history
           window.history.replaceState({}, '', window.location.pathname);
+          clearCapturedRecovery();
           setRecoveryState('ready');
           return;
         }
 
-        // ── Supabase onAuthStateChange for PASSWORD_RECOVERY event ───────────
-        // Some configurations dispatch the event before our component mounts.
-        // Listen for it with a short timeout.
+        // ── 6. Late PASSWORD_RECOVERY event or already-processed recovery ────
+        if (captured.eventFired) {
+          const { data: existing } = await supabase.auth.getSession();
+          if (cancelled) return;
+          if (existing?.session) {
+            window.history.replaceState({}, '', window.location.pathname);
+            clearCapturedRecovery();
+            setRecoveryState('ready');
+            return;
+          }
+        }
+
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
           if (cancelled) return;
           if (event === 'PASSWORD_RECOVERY' && session) {
             subscription.unsubscribe();
+            unsubCaptured();
+            clearTimeout(timeout);
             window.history.replaceState({}, '', window.location.pathname);
+            clearCapturedRecovery();
             setRecoveryState('ready');
           }
         });
 
-        // If no hash and no code, wait briefly for the auth state change event
+        const unsubCaptured = subscribeRecoveryEvent((session) => {
+          if (cancelled || !session) return;
+          subscription.unsubscribe();
+          unsubCaptured();
+          clearTimeout(timeout);
+          window.history.replaceState({}, '', window.location.pathname);
+          clearCapturedRecovery();
+          setRecoveryState('ready');
+        });
+
         const timeout = setTimeout(() => {
           if (cancelled) return;
           subscription.unsubscribe();
+          unsubCaptured();
+          clearCapturedRecovery();
           setRecoveryState('invalid');
         }, 2000);
 
         cleanupFn = () => {
           clearTimeout(timeout);
           subscription.unsubscribe();
+          unsubCaptured();
         };
       } catch (err: any) {
         if (!cancelled) {
           console.error('[ResetPassword] Detection error:', err);
+          clearCapturedRecovery();
           setRecoveryState('invalid');
         }
       }
@@ -220,6 +335,7 @@ export default function ResetPassword() {
 
       // Sign out the recovery session so the user logs in fresh
       await supabase.auth.signOut();
+      clearCapturedRecovery();
       setRecoveryState('success');
     } catch (err: any) {
       setError(err.message || 'خطأ أثناء تحديث كلمة المرور');
@@ -271,7 +387,7 @@ export default function ResetPassword() {
           <span>الرابط منتهي الصلاحية أو مستخدم من قبل</span>
         </div>
         <p className="leading-relaxed">
-          روابط إعادة تعيين كلمة المرور تنتهي خلال ساعة واحدة ولا يمكن استخدامها أكثر من مرة. اطلب رابطاً جديداً.
+          روابط إعادة تعيين كلمة المرور تنتهي خلال ساعة واحدة وتعمل لمرة واحدة فقط؛ كما أن طلب رابط جديد يبطل أي رابط سابق. اطلب رابطاً جديداً واضغط على أحدث رسالة تصل إلى بريدك.
         </p>
       </div>
       <Link

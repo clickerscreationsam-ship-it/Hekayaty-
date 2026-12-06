@@ -1,3 +1,4 @@
+import { markRecoverySession } from './recovery';
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://naxqsbyupqrljciubvyx.supabase.co';
@@ -13,3 +14,11 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     detectSessionInUrl: true,
   },
 });
+
+if (typeof window !== 'undefined') {
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      markRecoverySession(session);
+    }
+  });
+}

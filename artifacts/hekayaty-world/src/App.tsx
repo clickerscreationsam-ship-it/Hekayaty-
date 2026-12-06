@@ -1,11 +1,13 @@
-import React, { lazy, Suspense, useEffect } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { Route, Switch, Router as WouterRouter } from 'wouter';
+import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
 import { RootLayout } from '@/components/layout/RootLayout';
 import { ScrollToTop } from '@/components/common/ScrollToTop';
 import { useAuthStore } from '@/stores/useAuthStore';
+import '@/lib/supabase';
+import { shouldRedirectToResetPassword, subscribeRecoveryEvent } from '@/lib/recovery';
 
 // Core Pages (Lazy loaded for optimal performance)
 const Home = lazy(() => import('@/pages/Home'));
@@ -87,16 +89,41 @@ function PageLoader() {
 
 function Router() {
   const { initAuth } = useAuthStore();
+  const [location, setLocation] = useLocation();
+  const [redirectingToReset, setRedirectingToReset] = useState(() => shouldRedirectToResetPassword());
 
   useEffect(() => {
     initAuth();
   }, [initAuth]);
+
+  useEffect(() => {
+    const syncRecoveryRedirect = () => {
+      if (shouldRedirectToResetPassword()) {
+        setRedirectingToReset(true);
+        if (location !== '/reset-password') {
+          setLocation('/reset-password', { replace: true });
+        }
+      } else if (location === '/reset-password') {
+        setRedirectingToReset(false);
+      }
+    };
+
+    syncRecoveryRedirect();
+    return subscribeRecoveryEvent(() => {
+      syncRecoveryRedirect();
+    });
+  }, [location, setLocation]);
+
+  const forceResetPassword = (redirectingToReset || shouldRedirectToResetPassword()) && location !== '/reset-password';
 
   return (
     <>
       <ScrollToTop />
       <RootLayout>
         <Suspense fallback={<PageLoader />}>
+          {forceResetPassword ? (
+            <ResetPassword />
+          ) : (
           <Switch>
           {/* Main Discovery */}
           <Route path="/" component={Home} />
@@ -177,6 +204,7 @@ function Router() {
           {/* 404 Realm Not Found */}
           <Route component={NotFound} />
         </Switch>
+          )}
       </Suspense>
     </RootLayout>
     </>

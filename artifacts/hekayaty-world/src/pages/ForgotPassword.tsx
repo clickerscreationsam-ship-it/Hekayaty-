@@ -69,11 +69,21 @@ export default function ForgotPassword() {
         redirectTo: getRedirectUrl(),
       });
 
-      // We deliberately ignore sbError here and show the same generic message
-      // to avoid revealing whether an email is registered (security best practice)
+      // Keep generic success for unknown emails (anti-enumeration),
+      // but surface rate-limit/service errors so the user knows the mail wasn't sent.
       if (sbError) {
-        // Log for debugging only — never expose to user
         console.error('[ForgotPassword] Supabase error (not shown to user):', sbError.message);
+        const msg = (sbError.message || '').toLowerCase();
+        if (
+          sbError.status === 429 ||
+          msg.includes('rate limit') ||
+          msg.includes('too many') ||
+          msg.includes('security purposes') ||
+          msg.includes('after')
+        ) {
+          setError('تم إرسال عدد كبير من الطلبات مؤخراً. يرجى الانتظار دقيقة ثم المحاولة مجدداً، وتأكد من فتح أحدث رسالة تصلك.');
+          return;
+        }
       }
 
       setSubmitted(true);
