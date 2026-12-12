@@ -118,18 +118,18 @@ export function Navbar() {
   return (
     <>
       <nav
-        className="sticky top-0 w-full z-50 bg-[#FAF5EB] dark:bg-[#111C2B] border-b border-[#E6DAC3] dark:border-white/10 shadow-[0_2px_12px_rgba(44,36,30,0.06)] dark:shadow-none transition-colors duration-200"
+        className="sticky top-0 w-full max-w-full z-50 bg-[#FAF5EB] dark:bg-[#111C2B] border-b border-[#E6DAC3] dark:border-white/10 shadow-[0_2px_12px_rgba(44,36,30,0.06)] dark:shadow-none transition-colors duration-200"
         dir="rtl"
       >
-        <div className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="max-w-[1400px] mx-auto px-3 sm:px-5 lg:px-6">
           <div className="flex justify-between items-center h-16 sm:h-20 gap-2">
             {/* Official Feather Logo */}
             <Link href="/" className="flex items-center gap-2 sm:gap-3 group focus:outline-none shrink-0" aria-label="الصفحة الرئيسية لحكاياتي">
               <FeatherLogo size="md" />
             </Link>
 
-            {/* Desktop Navigation */}
-            <div className="hidden lg:flex items-center gap-1 xl:gap-2">
+            {/* Desktop Navigation (shown at xl:1280px+ so 1024-1279px laptops never clip buttons) */}
+            <div className="hidden xl:flex items-center justify-center min-w-0 flex-1 gap-0.5 2xl:gap-1.5">
               {mainLinks.map((link) => {
                 const isActive = link.exact
                   ? location === link.path
@@ -139,7 +139,7 @@ export function Navbar() {
                   <Link
                     key={link.path}
                     href={link.path}
-                    className={`relative px-2.5 xl:px-3 py-2 text-sm font-arabic font-semibold rounded-xl transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap ${
+                    className={`relative px-2 2xl:px-3 py-1.5 text-[13px] 2xl:text-sm font-arabic font-semibold rounded-xl transition-all duration-200 flex items-center gap-1 whitespace-nowrap shrink-0 ${
                       isActive
                         ? 'text-[#087C7B] dark:text-[#E1C58B] bg-[#087C7B]/10 dark:bg-white/[0.04] font-bold'
                         : 'text-[#2C241E] dark:text-zinc-200 hover:text-[#087C7B] dark:hover:text-white hover:bg-[#2C241E]/5 dark:hover:bg-white/[0.03]'
@@ -171,7 +171,7 @@ export function Navbar() {
                 <button
                   type="button"
                   onClick={() => setUniverseDropdownOpen(!universeDropdownOpen)}
-                  className={`px-3.5 py-2 text-sm font-arabic font-semibold rounded-xl transition-all duration-200 flex items-center gap-1.5 ${
+                  className={`px-2.5 2xl:px-3.5 py-1.5 text-[13px] 2xl:text-sm font-arabic font-semibold rounded-xl transition-all duration-200 flex items-center gap-1 whitespace-nowrap shrink-0 ${
                     isUniverseActive
                       ? 'text-[#087C7B] dark:text-[#E1C58B] bg-[#087C7B]/10 dark:bg-white/[0.04] font-bold'
                       : 'text-[#2C241E] dark:text-zinc-200 hover:text-[#087C7B] dark:hover:text-white hover:bg-[#2C241E]/5 dark:hover:bg-white/[0.03]'
@@ -236,14 +236,14 @@ export function Navbar() {
             </div>
 
             {/* Right Action Buttons */}
-            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-              {/* Theme Toggle (Day / Night) - hidden on tiny screens to avoid overcrowding, accessible in drawer */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Theme Toggle (Day / Night) */}
               <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label="تبديل المظهر"
                 title={theme === 'dark' ? 'التحويل للمظهر النهاري الأدبي' : 'التحويل لمظهر المكتبة الليلية'}
-                className="hidden xs:flex w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#EFE5D4] dark:bg-white/[0.06] hover:bg-[#E2D4BF] dark:hover:bg-white/[0.12] border border-[#D8C5A8] dark:border-white/10 hover:border-[#2C241E]/40 items-center justify-center text-[#2C241E] dark:text-[#E1C58B] transition-all duration-200 shadow-sm"
+                className="flex w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#EFE5D4] dark:bg-white/[0.06] hover:bg-[#E2D4BF] dark:hover:bg-white/[0.12] border border-[#D8C5A8] dark:border-white/10 hover:border-[#2C241E]/40 items-center justify-center text-[#2C241E] dark:text-[#E1C58B] transition-all duration-200 shadow-sm shrink-0"
               >
                 {theme === 'dark' ? <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#E1C58B]" /> : <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#2C241E]" />}
               </button>
@@ -253,7 +253,7 @@ export function Navbar() {
                 type="button"
                 onClick={() => setSearchOpen(true)}
                 aria-label="البحث"
-                className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#EFE5D4] dark:bg-white/[0.06] hover:bg-[#E2D4BF] dark:hover:bg-white/[0.12] border border-[#D8C5A8] dark:border-white/10 hover:border-[#2C241E]/40 flex items-center justify-center text-[#2C241E] dark:text-zinc-200 hover:text-[#087C7B] transition-all duration-200 shadow-sm"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#EFE5D4] dark:bg-white/[0.06] hover:bg-[#E2D4BF] dark:hover:bg-white/[0.12] border border-[#D8C5A8] dark:border-white/10 hover:border-[#2C241E]/40 flex items-center justify-center text-[#2C241E] dark:text-zinc-200 hover:text-[#087C7B] transition-all duration-200 shadow-sm shrink-0"
               >
                 <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#2C241E] dark:text-zinc-200" />
               </button>
@@ -266,7 +266,7 @@ export function Navbar() {
                   setUnreadCount(0);
                 }}
                 aria-label="الإشعارات"
-                className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#EFE5D4] dark:bg-white/[0.06] hover:bg-[#E2D4BF] dark:hover:bg-white/[0.12] border border-[#D8C5A8] dark:border-white/10 hover:border-[#2C241E]/40 flex items-center justify-center text-[#2C241E] dark:text-zinc-200 hover:text-[#087C7B] transition-all duration-200 shadow-sm"
+                className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#EFE5D4] dark:bg-white/[0.06] hover:bg-[#E2D4BF] dark:hover:bg-white/[0.12] border border-[#D8C5A8] dark:border-white/10 hover:border-[#2C241E]/40 flex items-center justify-center text-[#2C241E] dark:text-zinc-200 hover:text-[#087C7B] transition-all duration-200 shadow-sm shrink-0"
               >
                 <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#2C241E] dark:text-zinc-200" />
                 {unreadCount > 0 ? (
@@ -391,37 +391,37 @@ export function Navbar() {
                   </AnimatePresence>
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <Link
                     href="/login"
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy font-bold text-xs shadow-sm hover:scale-[1.02] transition-transform"
+                    className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-deep-teal text-white dark:bg-antique-gold dark:text-midnight-navy font-bold text-xs shadow-sm hover:scale-[1.02] transition-transform whitespace-nowrap"
                   >
-                    <LogIn className="w-3.5 h-3.5" />
+                    <LogIn className="w-3.5 h-3.5 shrink-0" />
                     <span className="hidden sm:inline">تسجيل الدخول</span>
                   </Link>
                   <Link
                     href="/register"
-                    className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#D8C5A8] dark:border-white/10 hover:border-deep-teal dark:hover:border-antique-gold font-bold text-xs text-[#2C241E] dark:text-zinc-200 transition-colors"
+                    className="hidden sm:flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-[#D8C5A8] dark:border-white/10 hover:border-deep-teal dark:hover:border-antique-gold font-bold text-xs text-[#2C241E] dark:text-zinc-200 transition-colors whitespace-nowrap"
                   >
                     <span>إنشاء حساب</span>
                   </Link>
                 </div>
               )}
 
-              {/* Mobile Menu Hamburger */}
+              {/* Mobile / Tablet / Small-Laptop Menu Hamburger */}
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 aria-label="القائمة الرئيسية"
-                className="lg:hidden w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#EFE5D4] dark:bg-white/[0.06] border border-[#D8C5A8] dark:border-white/10 flex items-center justify-center text-[#2C241E] dark:text-zinc-200 shadow-sm"
+                className="xl:hidden w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#EFE5D4] dark:bg-white/[0.06] border border-[#D8C5A8] dark:border-white/10 flex items-center justify-center text-[#2C241E] dark:text-zinc-200 shadow-sm shrink-0"
               >
-                {mobileMenuOpen ? <X className="w-4 h-4 sm:w-5 sm:h-5 text-[#2C241E]" /> : <Menu className="w-4 h-4 sm:w-5 sm:h-5 text-[#2C241E]" />}
+                {mobileMenuOpen ? <X className="w-4 h-4 sm:w-5 sm:h-5 text-[#2C241E] dark:text-zinc-200" /> : <Menu className="w-4 h-4 sm:w-5 sm:h-5 text-[#2C241E] dark:text-zinc-200" />}
               </button>
             </div>
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
+        {/* Mobile / Compact-Desktop Navigation Drawer */}
         <AnimatePresence>
           {mobileMenuOpen && (
             <motion.div
@@ -429,7 +429,7 @@ export function Navbar() {
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.25 }}
-              className="lg:hidden border-t border-[#E6DAC3] dark:border-white/10 bg-[#FAF5EB] dark:bg-[#111C2B] shadow-lg overflow-hidden"
+              className="xl:hidden border-t border-[#E6DAC3] dark:border-white/10 bg-[#FAF5EB] dark:bg-[#111C2B] shadow-lg overflow-hidden"
             >
               <div className="max-w-[1400px] mx-auto px-4 py-5 flex flex-col gap-1">
                 {/* Mobile Auth Bar & Theme Switcher */}
