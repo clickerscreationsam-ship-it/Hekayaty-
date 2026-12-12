@@ -62,8 +62,7 @@ export function Navbar() {
       .catch(() => {});
   }, [isAuthenticated]);
 
-  const mainLinks = [
-    { name: 'الرئيسية', path: '/', exact: true },
+  const mainLinks: Array<{ name: string; path: string; badge?: string; exact?: boolean }> = [
     { name: 'السلاسل', path: '/series' },
     { name: 'اكتشف', path: '/discover' },
     { name: 'الكوميكس', path: '/comics' },
