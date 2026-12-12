@@ -69,7 +69,6 @@ export function Navbar() {
     { name: 'الكوميكس', path: '/comics' },
     { name: 'القصص', path: '/stories' },
     { name: 'الشخصيات', path: '/characters' },
-    { name: 'العوالم', path: '/worlds' },
     { name: 'الاشتراكات', path: '/subscribe', badge: 'بلس' },
     { name: 'حكاياتي المختارة', path: '/selected', badge: 'مختارة' },
   ];
