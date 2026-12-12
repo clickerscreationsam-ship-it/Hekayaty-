@@ -2294,6 +2294,8 @@ export default function AdminDashboard() {
   const [operationsSubTab, setOperationsSubTab] = useState<OperationsSubTab>('financials');
   const [characterFilter, setCharacterFilter] = useState<'all' | 'hero' | 'villain' | 'antihero'>('all');
   const [publishingFilter, setPublishingFilter] = useState<'all' | 'published' | 'draft' | 'pending_review' | 'scheduled'>('all');
+  const [userSearchFilter, setUserSearchFilter] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
 
   // Modals visibility (legacy & dialogs)
   const [showComicModal, setShowComicModal] = useState(false);
@@ -2426,7 +2428,7 @@ export default function AdminDashboard() {
         timelineData,
       ] = await Promise.all([
         api.getAdminOverview(),
-        api.getAdminUsers(),
+        api.getAdminCommunityUsers().then((list) => (list && list.length > 0 ? list : api.getAdminUsers())).catch(() => api.getAdminUsers()),
         api.getAdminWorlds(),
         api.getAdminCharacters(),
         api.getAdminComics(),
@@ -2544,6 +2546,33 @@ export default function AdminDashboard() {
       );
     } catch {
       toast({ title: 'خطأ', description: 'تعذر تعديل الصلاحية', variant: 'destructive' });
+    }
+  };
+
+  const handleModerateCommunityUser = async (
+    userId: string,
+    patch: { isFeatured?: boolean; isApproved?: boolean; isActive?: boolean }
+  ) => {
+    try {
+      await api.moderateAdminCommunityUser(userId, patch);
+      setAdminUsers((prev) =>
+        prev.map((u) =>
+          u.id === userId
+            ? {
+                ...u,
+                ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),
+                ...(patch.isApproved !== undefined ? { isApproved: patch.isApproved } : {}),
+                ...(patch.isActive !== undefined ? { isActive: patch.isActive, is_active: patch.isActive } : {}),
+              }
+            : u
+        )
+      );
+      toast({
+        title: 'تم تحديث إعدادات العضو',
+        description: 'تم حفظ حالة الظهور والتمييز في دليل المجتمع بنجاح.',
+      });
+    } catch {
+      toast({ title: 'خطأ', description: 'تعذر تحديث إعدادات العضو', variant: 'destructive' });
     }
   };
 
@@ -4271,6 +4300,26 @@ export default function AdminDashboard() {
               {/* Operations: Users */}
               {operationsSubTab === 'users' && (
                 <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl overflow-hidden">
+                  <div className="p-4 border-b border-zinc-800 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+                    <input
+                      type="text"
+                      value={userSearchFilter}
+                      onChange={(e) => setUserSearchFilter(e.target.value)}
+                      placeholder="ابحث بالاسم أو البريد أو @username..."
+                      className="flex-1 bg-zinc-950 border border-zinc-700 rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#C5A15B]"
+                    />
+                    <select
+                      value={userRoleFilter}
+                      onChange={(e) => setUserRoleFilter(e.target.value)}
+                      className="bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white"
+                    >
+                      <option value="all">كل الأدوار ({adminUsers.length})</option>
+                      <option value="writer">الكتّاب</option>
+                      <option value="publishing_house">دور النشر</option>
+                      <option value="reader">القرّاء</option>
+                      <option value="admin">مديرو النظام</option>
+                    </select>
+                  </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-right text-xs">
                       <thead className="bg-zinc-950/80 text-zinc-400 font-semibold border-b border-zinc-800">
@@ -4278,44 +4327,116 @@ export default function AdminDashboard() {
                           <th className="p-4">المستخدم</th>
                           <th className="p-4">البريد الإلكتروني</th>
                           <th className="p-4">الدور / الصلاحية</th>
-                          <th className="p-4">الحالة</th>
-                          <th className="p-4">التحكم في الحساب</th>
+                          <th className="p-4">الحالة والظهور</th>
+                          <th className="p-4">التحكم وإشراف المجتمع</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-800/60">
-                        {adminUsers.map((u) => (
-                          <tr key={u.id} className="hover:bg-zinc-800/30">
-                            <td className="p-4 font-bold text-white">{u.display_name || 'مستخدم حكاياتي'}</td>
-                            <td className="p-4 text-zinc-300 font-mono">{u.email}</td>
-                            <td className="p-4">
-                              <select
-                                value={u.role || 'reader'}
-                                onChange={(e) => handleRoleChange(u.id, e.target.value)}
-                                className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-xs text-white"
-                              >
-                                <option value="reader">قارئ</option>
-                                <option value="writer">مؤلف</option>
-                                <option value="publishing_house">دار نشر</option>
-                                <option value="admin">مدير نظام</option>
-                              </select>
-                            </td>
-                            <td className="p-4">
-                              {u.is_active ? (
-                                <span className="text-emerald-400 font-bold">نشط</span>
-                              ) : (
-                                <span className="text-red-400 font-bold">معلق</span>
-                              )}
-                            </td>
-                            <td className="p-4">
-                              <button
-                                onClick={() => handleToggleUserStatus(u.id, u.is_active)}
-                                className="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300"
-                              >
-                                {u.is_active ? 'تعليق' : 'تفعيل'}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                        {adminUsers
+                          .filter((u) => {
+                            if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
+                            const q = userSearchFilter.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              String(u.displayName || u.display_name || '').toLowerCase().includes(q) ||
+                              String(u.email || '').toLowerCase().includes(q) ||
+                              String(u.username || '').toLowerCase().includes(q)
+                            );
+                          })
+                          .map((u) => {
+                            const activeFlag = u.isActive !== undefined ? u.isActive : u.is_active;
+                            const approvedFlag = u.isApproved !== false;
+                            const featuredFlag = Boolean(u.isFeatured);
+                            return (
+                              <tr key={u.id} className="hover:bg-zinc-800/30">
+                                <td className="p-4">
+                                  <div className="font-bold text-white">
+                                    {u.displayName || u.display_name || 'مستخدم حكاياتي'}
+                                  </div>
+                                  {u.username && (
+                                    <div className="text-[11px] font-mono text-[#C5A15B]" dir="ltr">
+                                      @{u.username}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="p-4 text-zinc-300 font-mono">{u.email}</td>
+                                <td className="p-4">
+                                  <select
+                                    value={u.role || 'reader'}
+                                    onChange={(e) => handleRoleChange(u.id, e.target.value)}
+                                    className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-xs text-white"
+                                  >
+                                    <option value="reader">قارئ</option>
+                                    <option value="writer">مؤلف</option>
+                                    <option value="publishing_house">دار نشر</option>
+                                    <option value="admin">مدير نظام</option>
+                                  </select>
+                                </td>
+                                <td className="p-4 space-y-1">
+                                  <div>
+                                    {activeFlag ? (
+                                      <span className="text-emerald-400 font-bold">نشط</span>
+                                    ) : (
+                                      <span className="text-red-400 font-bold">معلق</span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                        approvedFlag
+                                          ? 'bg-emerald-500/15 text-emerald-300'
+                                          : 'bg-amber-500/15 text-amber-300'
+                                      }`}
+                                    >
+                                      {approvedFlag ? 'ظاهر بالمجتمع' : 'مخفي من الاكتشاف'}
+                                    </span>
+                                    {featuredFlag && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#C5A15B]/20 text-[#E1C58B]">
+                                        مميز ★
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="p-4">
+                                  <div className="flex flex-wrap gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleUserStatus(u.id, Boolean(activeFlag))}
+                                      className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-zinc-200"
+                                    >
+                                      {activeFlag ? 'تعليق' : 'تفعيل'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleModerateCommunityUser(u.id, { isApproved: !approvedFlag })}
+                                      className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-amber-300"
+                                    >
+                                      {approvedFlag ? 'إخفاء بالاكتشاف' : 'اعتماد للعرض'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleModerateCommunityUser(u.id, { isFeatured: !featuredFlag })}
+                                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                                        featuredFlag
+                                          ? 'bg-[#C5A15B] text-black'
+                                          : 'bg-zinc-800 hover:bg-zinc-700 text-[#E1C58B]'
+                                      }`}
+                                    >
+                                      {featuredFlag ? 'إلغاء التمييز' : 'تمييز'}
+                                    </button>
+                                    {u.profileUrl && (
+                                      <Link
+                                        href={u.profileUrl}
+                                        className="px-2.5 py-1 rounded-lg border border-zinc-700 hover:border-[#C5A15B] text-[11px] text-zinc-200"
+                                      >
+                                        عرض الملف
+                                      </Link>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
                       </tbody>
                     </table>
                   </div>

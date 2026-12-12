@@ -7,6 +7,7 @@ import { DailyMysterySection } from '@/components/common/DailyMysterySection';
 import { HekayatySeriesSection } from '@/components/common/HekayatySeriesSection';
 import { HomeVotingTopWritersSection } from '@/components/common/HomeVotingTopWritersSection';
 import { HomeSubscriptionSection } from '@/components/common/HomeSubscriptionSection';
+import { HomeCommunitySections } from '@/components/community/HomeCommunitySections';
 import { api } from '@/lib/api';
 import {
   useComics,
@@ -168,6 +169,9 @@ export default function Home() {
 
       {/* 1.85 TOP 5 WRITERS VOTING SPOTLIGHT */}
       <HomeVotingTopWritersSection />
+
+      {/* 1.88 COMMUNITY DISCOVERY SECTIONS (WRITERS, PUBLISHERS, READERS) */}
+      <HomeCommunitySections />
 
       {/* 1.9 SUBSCRIPTION PACKAGES SHOWCASE */}
       <HomeSubscriptionSection />

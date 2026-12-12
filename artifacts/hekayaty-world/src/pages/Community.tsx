@@ -4,6 +4,7 @@ import { Link } from 'wouter';
 import { useToast } from '@/hooks/use-toast';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { api } from '@/lib/api';
+import { CommunityDirectoryPanel } from '@/components/community/CommunityDirectoryPanel';
 import {
   Users,
   Image as ImageIcon,
@@ -67,7 +68,28 @@ export default function Community() {
   const { toast } = useToast();
   const { user, isAuthenticated } = useAuthStore();
 
-  const [activeTab, setActiveTab] = useState<'discussions' | 'fanart' | 'events'>('discussions');
+  const [activeTab, setActiveTab] = useState<'directory' | 'discussions' | 'fanart' | 'events'>(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('tab') === 'directory' || sp.get('role')) return 'directory';
+    }
+    return 'directory';
+  });
+  const [directoryInitialRole, setDirectoryInitialRole] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('role') || 'all';
+    }
+    return 'all';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('tab') === 'directory' || sp.get('role')) {
+      setActiveTab('directory');
+      if (sp.get('role')) setDirectoryInitialRole(sp.get('role')!);
+    }
+  }, []);
 
   // Discussions state
   const [discussions, setDiscussions] = useState<CommunityPost[]>([]);
@@ -187,6 +209,7 @@ export default function Community() {
 
   // ── Tab definitions ──
   const tabs = [
+    { id: 'directory', label: 'دليل الكتّاب والناشرين والقرّاء', icon: Users },
     { id: 'discussions', label: 'حلقات النقاش', icon: MessageSquare },
     { id: 'fanart', label: 'معرض الفنون', icon: ImageIcon },
     { id: 'events', label: 'الفعاليات', icon: Calendar },
@@ -228,6 +251,13 @@ export default function Community() {
           </button>
         ))}
       </div>
+
+      {/* ══════════════════════════════════════════════════════════════
+          TAB: COMMUNITY DIRECTORY
+      ══════════════════════════════════════════════════════════════ */}
+      {activeTab === 'directory' && (
+        <CommunityDirectoryPanel initialRole={directoryInitialRole} />
+      )}
 
       {/* ══════════════════════════════════════════════════════════════
           TAB: DISCUSSIONS

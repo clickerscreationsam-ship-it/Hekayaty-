@@ -13,6 +13,7 @@ import mysteryRouter, { adminMysteryRouter } from "./mystery";
 import { seriesPlatformRouter, adminSeriesPlatformRouter } from "./seriesPlatform";
 import { subscriptionsRouter, adminSubscriptionsRouter } from "./subscriptions";
 import engagementRouter from "./engagement";
+import communityRouter from "./community";
 import analyticsRouter from "./analytics";
 import seoRouter from "./seo";
 
@@ -30,6 +31,7 @@ router.use("/admin/mystery", adminMysteryRouter);
 router.use("/series-platform", seriesPlatformRouter);
 router.use("/admin/series-platform", adminSeriesPlatformRouter);
 router.use("/engagement", engagementRouter);
+router.use("/community", communityRouter);
 router.use("/analytics", analyticsRouter);
 router.use("/", contentRouter);
 router.use("/user", userRouter);

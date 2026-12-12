@@ -1078,4 +1078,85 @@ export const api = {
       works: [],
     });
   },
+
+  // ---------------------------------------------------------------------------
+  // Community Discovery & Public Profiles
+  // ---------------------------------------------------------------------------
+  async getCommunityHomepage(): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/community/homepage`, {}, {
+      writers: [],
+      publishingHouses: [],
+      readers: [],
+      featured: [],
+      recentlyJoined: [],
+      totals: { writers: 0, publishingHouses: 0, readers: 0 },
+    });
+  },
+
+  async getCommunityDiscovery(params?: {
+    role?: string;
+    q?: string;
+    genre?: string;
+    sort?: string;
+    page?: number;
+    limit?: number;
+    featured?: boolean;
+  }): Promise<any> {
+    const q = new URLSearchParams();
+    if (params?.role) q.set('role', params.role);
+    if (params?.q) q.set('q', params.q);
+    if (params?.genre) q.set('genre', params.genre);
+    if (params?.sort) q.set('sort', params.sort);
+    if (params?.page) q.set('page', String(params.page));
+    if (params?.limit) q.set('limit', String(params.limit));
+    if (params?.featured) q.set('featured', 'true');
+    const queryStr = q.toString();
+    return safeFetch<any>(
+      `${BASE_URL}/community/discovery${queryStr ? `?${queryStr}` : ''}`,
+      {},
+      { items: [], total: 0, page: 1, limit: 12, hasMore: false, counts: { all: 0, writers: 0, publishingHouses: 0, readers: 0 }, availableGenres: [] }
+    );
+  },
+
+  async getPublicProfile(identifier: string): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/community/profile/${encodeURIComponent(identifier)}`);
+  },
+
+  async toggleCommunityFollow(targetUserId: string, follow?: boolean): Promise<{
+    success: boolean;
+    following: boolean;
+    followersCount: number;
+    followingCount: number;
+    message?: string;
+  }> {
+    return safeFetch<any>(`${BASE_URL}/community/follow`, {
+      method: 'POST',
+      body: JSON.stringify({ targetUserId, follow }),
+    });
+  },
+
+  async getMyCommunitySettings(): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/community/me/settings`);
+  },
+
+  async updateMyCommunitySettings(data: any): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/community/me/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async getAdminCommunityUsers(): Promise<any[]> {
+    return safeFetch<any[]>(`${BASE_URL}/community/admin/users`, {}, []);
+  },
+
+  async moderateAdminCommunityUser(
+    userId: string,
+    updates: { isActive?: boolean; isFeatured?: boolean; isApproved?: boolean; role?: string }
+  ): Promise<any> {
+    return safeFetch<any>(`${BASE_URL}/community/admin/users/${encodeURIComponent(userId)}/moderate`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    });
+  },
 };

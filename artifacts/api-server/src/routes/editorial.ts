@@ -184,10 +184,14 @@ router.get('/admin/users', requireRole('admin'), async (_req, res) => {
       (profiles || []).map((p) => ({
         id: p.id,
         email: p.email,
+        display_name: p.display_name,
         displayName: p.display_name,
+        avatar_url: p.avatar_url || null,
         avatarUrl: p.avatar_url || null,
         role: p.role,
+        is_active: p.is_active,
         isActive: p.is_active,
+        created_at: p.created_at,
         createdAt: p.created_at,
         lastLoginAt: p.last_login_at,
       }))

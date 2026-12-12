@@ -70,6 +70,7 @@ const Community = lazy(() => import('@/pages/Community'));
 const CardGame = lazy(() => import('@/pages/CardGame'));
 const FollowingPage = lazy(() => import('@/pages/FollowingPage'));
 const Profile = lazy(() => import('@/pages/Profile'));
+const PublicProfile = lazy(() => import('@/pages/PublicProfile'));
 const Editorial = lazy(() => import('@/pages/Editorial'));
 const AdminDashboard = lazy(() => import('@/pages/AdminDashboard'));
 const PublishingStudio = lazy(() => import('@/pages/PublishingStudio'));
@@ -195,7 +196,9 @@ function Router() {
           {/* User Profile & Internal Editorial */}
           <Route path="/following" component={FollowingPage} />
           <Route path="/profile" component={Profile} />
-          <Route path="/profile/:id" component={Profile} />
+          <Route path="/profile/:username" component={PublicProfile} />
+          <Route path="/writer/:username" component={PublicProfile} />
+          <Route path="/publisher/:username" component={PublicProfile} />
           <Route path="/editorial" component={Editorial} />
           <Route path="/admin" component={AdminDashboard} />
           <Route path="/admin/studio" component={PublishingStudio} />

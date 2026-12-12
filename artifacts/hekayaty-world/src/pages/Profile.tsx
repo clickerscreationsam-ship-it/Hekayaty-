@@ -42,6 +42,7 @@ import { useAppStore } from '@/stores/useAppStore';
 import { useComics, useCharacters, useWorlds, useStories, useSeries } from '@/lib/hooks';
 import { useToast } from '@/hooks/use-toast';
 import { api } from '@/lib/api';
+import { CommunitySettingsCard } from '@/components/community/CommunitySettingsCard';
 
 const CLOUDINARY_CLOUD = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'x2f63nf1';
 const FALLBACK_WORK_COVER = 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80';
@@ -245,6 +246,7 @@ export default function Profile() {
   const [profileMsg, setProfileMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [myPublicProfileUrl, setMyPublicProfileUrl] = useState('');
 
   // Avatar Upload State
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
@@ -276,6 +278,9 @@ export default function Profile() {
       setBio(user.bio || '');
       setAvatarUrl(user.avatarUrl || '');
       setAvatarError(false);
+      api.getMyCommunitySettings().then((res) => {
+        if (res?.profileUrl) setMyPublicProfileUrl(res.profileUrl);
+      }).catch(() => {});
     }
   }, [user]);
 
@@ -638,6 +643,12 @@ export default function Profile() {
                   <Pencil className="w-3.5 h-3.5" />
                   <span>تعديل الاسم والصورة</span>
                 </button>
+                {myPublicProfileUrl && (
+                  <Link href={myPublicProfileUrl} className="px-4 py-2 rounded-xl border border-[#C5A15B]/50 bg-[#C5A15B]/10 text-[#8C6B32] dark:text-[#E1C58B] hover:bg-[#C5A15B]/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm">
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>عرض ملفي العام</span>
+                  </Link>
+                )}
                 {isAdmin ? (
                   <Link href="/admin" className="px-4 py-2 rounded-xl bg-gradient-to-r from-deep-teal to-[#119B98] dark:from-antique-gold dark:to-[#927849] text-white dark:text-midnight-navy text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:scale-[1.02] transition-transform">
                     <Shield className="w-3.5 h-3.5" />
@@ -1814,6 +1825,8 @@ export default function Profile() {
               </button>
             </div>
           </div>
+
+          <CommunitySettingsCard onLoadedProfileUrl={setMyPublicProfileUrl} />
         </div>
       )}
 

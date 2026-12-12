@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '../lib/supabase';
+import { buildFallbackUsername, profilePathForRole } from './communityService';
 
-export type ContentType = 'novel' | 'story' | 'comic' | 'series' | 'episode' | 'chapter' | 'author' | 'publisher';
+export type ContentType = 'novel' | 'story' | 'comic' | 'series' | 'episode' | 'chapter' | 'author' | 'publisher' | 'reader' | 'user';
 
 export interface ViewEventInput {
   contentType: ContentType;
@@ -239,6 +240,9 @@ class EngagementService {
     if (!userId || !contentType || !contentId) {
       throw new Error('Missing required follow parameters');
     }
+    if (userId === contentId) {
+      throw new Error('لا يمكنك متابعة حسابك الشخصي');
+    }
 
     const key = `${userId}:${contentType}:${contentId}`;
     let isFollowing = false;
@@ -396,6 +400,7 @@ class EngagementService {
     const comicIds = new Set<string>();
     const seriesKeys = new Set<string>();
     const episodeIds = new Set<string>();
+    const profileIds = new Set<string>();
 
     for (const item of items) {
       const t = String(item.content_type || item.contentType || '').toLowerCase();
@@ -405,12 +410,14 @@ class EngagementService {
       else if (t === 'comic') comicIds.add(id);
       else if (t === 'series') seriesKeys.add(id);
       else if (t === 'episode') episodeIds.add(id);
+      else if (t === 'author' || t === 'publisher' || t === 'reader' || t === 'user') profileIds.add(id);
     }
 
     const storiesMap = new Map<string, any>();
     const comicsMap = new Map<string, any>();
     const seriesMap = new Map<string, any>();
     const episodesMap = new Map<string, any>();
+    const profilesMap = new Map<string, any>();
 
     await Promise.all([
       storyIds.size > 0
@@ -438,6 +445,13 @@ class EngagementService {
                 if (ep.series_id) seriesKeys.add(String(ep.series_id));
               });
             })
+        : Promise.resolve(),
+      profileIds.size > 0
+        ? supabaseAdmin
+            .from('profiles')
+            .select('id, display_name, avatar_url, role')
+            .in('id', Array.from(profileIds))
+            .then(({ data }) => (data || []).forEach((p: any) => profilesMap.set(String(p.id), p)))
         : Promise.resolve(),
     ]);
 
@@ -526,6 +540,16 @@ class EngagementService {
           resolvedAuthor = parent?.author_name || null;
           resolvedGenre = parent?.genre || null;
           resolvedFormat = parent?.format || null;
+        }
+      } else if (t === 'author' || t === 'publisher' || t === 'reader' || t === 'user') {
+        const p = profilesMap.get(id);
+        if (p) {
+          const uname = buildFallbackUsername(p.display_name, String(p.id));
+          resolvedTitle = p.display_name || null;
+          resolvedCover = p.avatar_url || null;
+          resolvedLink = profilePathForRole(p.role, uname);
+          resolvedAuthor = p.display_name || null;
+          resolvedGenre = p.role === 'publishing_house' ? 'دار نشر' : p.role === 'writer' ? 'كاتب ومبدع' : 'قارئ';
         }
       }
 
