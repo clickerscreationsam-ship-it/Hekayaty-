@@ -129,10 +129,13 @@ function sanitizeSocialLinks(input: any): SocialLinks {
   return out;
 }
 
-function mergePrivacy(raw: any): PrivacySettings {
-  if (!raw || typeof raw !== 'object') return { ...DEFAULT_PRIVACY_SETTINGS };
+function mergePrivacy(raw: any, role: AccountRole = 'reader'): PrivacySettings {
+  const defaultPublic = role === 'writer' || role === 'publishing_house';
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_PRIVACY_SETTINGS, isPublicProfile: defaultPublic };
+  }
   return {
-    isPublicProfile: raw.isPublicProfile !== false,
+    isPublicProfile: raw.isPublicProfile !== undefined ? raw.isPublicProfile !== false : defaultPublic,
     showBio: raw.showBio !== false,
     showSocialLinks: raw.showSocialLinks !== false,
     showReadingLists: raw.showReadingLists !== false,
@@ -420,7 +423,7 @@ class CommunityService {
     const privacySettings = mergePrivacy({
       ...(raw.privacy_settings || {}),
       ...(overlay?.privacySettings || {}),
-    });
+    }, role);
 
     const isFeatured = overlay?.isFeatured !== undefined ? !!overlay.isFeatured : !!raw.is_featured;
     const isApproved = overlay?.isApproved !== undefined ? !!overlay.isApproved : raw.is_approved !== false;
@@ -499,7 +502,13 @@ class CommunityService {
 
     const cards = rawProfiles
       .map((raw) => this.hydrateProfileRecord(raw, overlays.get(String(raw.id)), followIndex, viewerUserId))
-      .filter((h) => h.isActive && h.isApproved && h.privacySettings.isPublicProfile)
+      .filter(
+        (h) =>
+          h.isActive &&
+          h.isApproved &&
+          h.privacySettings.isPublicProfile &&
+          (h.role === 'writer' || h.role === 'publishing_house')
+      )
       .map((h) => {
         const works = this.resolveAccountWorks(
           { id: h.id, display_name: h.displayName, role: h.role },
@@ -521,23 +530,21 @@ class CommunityService {
 
     const writers = cards.filter((c) => c.role === 'writer').sort(sortCommunity);
     const publishingHouses = cards.filter((c) => c.role === 'publishing_house').sort(sortCommunity);
-    const readers = cards.filter((c) => c.role === 'reader').sort(sortCommunity);
     const featured = cards.filter((c) => c.isFeatured).sort(sortCommunity).slice(0, 8);
     const recentlyJoined = [...cards]
-      .filter((c) => c.role !== 'admin')
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, 8);
 
     return {
       writers: writers.slice(0, 8),
       publishingHouses: publishingHouses.slice(0, 8),
-      readers: readers.slice(0, 8),
+      readers: [],
       featured,
       recentlyJoined,
       totals: {
         writers: writers.length,
         publishingHouses: publishingHouses.length,
-        readers: readers.length,
+        readers: 0,
       },
     };
   }
@@ -570,7 +577,13 @@ class CommunityService {
 
     const allPublicCards = rawProfiles
       .map((raw) => this.hydrateProfileRecord(raw, overlays.get(String(raw.id)), followIndex, viewerUserId))
-      .filter((h) => h.isActive && h.isApproved && h.privacySettings.isPublicProfile && h.role !== 'admin')
+      .filter(
+        (h) =>
+          h.isActive &&
+          h.isApproved &&
+          h.privacySettings.isPublicProfile &&
+          (h.role === 'writer' || h.role === 'publishing_house')
+      )
       .map((h) => {
         const works = this.resolveAccountWorks(
           { id: h.id, display_name: h.displayName, role: h.role },
@@ -632,7 +645,7 @@ class CommunityService {
         all: allPublicCards.length,
         writers: allPublicCards.filter((c) => c.role === 'writer').length,
         publishingHouses: allPublicCards.filter((c) => c.role === 'publishing_house').length,
-        readers: allPublicCards.filter((c) => c.role === 'reader').length,
+        readers: 0,
       },
       availableGenres: Array.from(genreSet).slice(0, 24),
     };

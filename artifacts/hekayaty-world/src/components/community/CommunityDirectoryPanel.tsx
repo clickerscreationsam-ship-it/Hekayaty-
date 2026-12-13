@@ -5,14 +5,14 @@ import {
   Feather,
   Loader2,
   Search,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { MemberDiscoveryCard, type CommunityMemberCardData } from './MemberDiscoveryCard';
 
 export function CommunityDirectoryPanel({ initialRole = 'all' }: { initialRole?: string }) {
-  const [role, setRole] = useState<string>(initialRole);
+  const safeInitialRole = initialRole === 'reader' ? 'all' : initialRole;
+  const [role, setRole] = useState<string>(safeInitialRole);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [genre, setGenre] = useState('');
@@ -29,7 +29,7 @@ export function CommunityDirectoryPanel({ initialRole = 'all' }: { initialRole?:
   const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
-    setRole(initialRole);
+    setRole(initialRole === 'reader' ? 'all' : initialRole);
   }, [initialRole]);
 
   useEffect(() => {
@@ -162,10 +162,9 @@ export function CommunityDirectoryPanel({ initialRole = 'all' }: { initialRole?:
         {/* Role Filter Pills */}
         <div className="flex flex-wrap items-center gap-2 pt-1">
           {[
-            { id: 'all', label: 'جميع الأعضاء', count: counts.all, icon: Users },
+            { id: 'all', label: 'جميع المبدعين', count: counts.writers + counts.publishingHouses, icon: Users },
             { id: 'writer', label: 'الكتّاب والمبدعون', count: counts.writers, icon: Feather },
             { id: 'publishing_house', label: 'دور النشر', count: counts.publishingHouses, icon: Building2 },
-            { id: 'reader', label: 'القرّاء', count: counts.readers, icon: Sparkles },
           ].map(({ id, label, count, icon: Icon }) => (
             <button
               key={id}

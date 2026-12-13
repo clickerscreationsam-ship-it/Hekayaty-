@@ -84,6 +84,9 @@ CREATE POLICY "Profiles are viewable by everyone"
         OR (
             is_active = true
             AND is_approved = true
-            AND coalesce((privacy_settings->>'isPublicProfile')::boolean, true) = true
+            AND (
+                (role IN ('writer', 'publishing_house') AND coalesce((privacy_settings->>'isPublicProfile')::boolean, true) = true)
+                OR (role = 'reader' AND coalesce((privacy_settings->>'isPublicProfile')::boolean, false) = true)
+            )
         )
     );

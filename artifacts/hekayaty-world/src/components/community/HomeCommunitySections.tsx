@@ -8,7 +8,6 @@ import {
   Feather,
   Loader2,
   Search,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -57,20 +56,16 @@ function HorizontalScrollControls({
 export function HomeCommunitySections() {
   const [writers, setWriters] = useState<CommunityMemberCardData[]>([]);
   const [publishingHouses, setPublishingHouses] = useState<CommunityMemberCardData[]>([]);
-  const [readers, setReaders] = useState<CommunityMemberCardData[]>([]);
   const [featured, setFeatured] = useState<CommunityMemberCardData[]>([]);
   const [recentlyJoined, setRecentlyJoined] = useState<CommunityMemberCardData[]>([]);
-  const [totals, setTotals] = useState({ writers: 0, publishingHouses: 0, readers: 0 });
+  const [totals, setTotals] = useState({ writers: 0, publishingHouses: 0 });
   const [loading, setLoading] = useState(true);
 
   const [highlightMode, setHighlightMode] = useState<'featured' | 'recent'>('featured');
   const [writersPage, setWritersPage] = useState(1);
-  const [readersPage, setReadersPage] = useState(1);
   const [loadingMoreWriters, setLoadingMoreWriters] = useState(false);
-  const [loadingMoreReaders, setLoadingMoreReaders] = useState(false);
 
   const writersTrackRef = useRef<HTMLDivElement>(null);
-  const readersTrackRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -80,10 +75,14 @@ export function HomeCommunitySections() {
         if (!active) return;
         setWriters(Array.isArray(res?.writers) ? res.writers : []);
         setPublishingHouses(Array.isArray(res?.publishingHouses) ? res.publishingHouses : []);
-        setReaders(Array.isArray(res?.readers) ? res.readers : []);
         setFeatured(Array.isArray(res?.featured) ? res.featured : []);
         setRecentlyJoined(Array.isArray(res?.recentlyJoined) ? res.recentlyJoined : []);
-        if (res?.totals) setTotals(res.totals);
+        if (res?.totals) {
+          setTotals({
+            writers: res.totals.writers || 0,
+            publishingHouses: res.totals.publishingHouses || 0,
+          });
+        }
         setLoading(false);
       })
       .catch(() => {
@@ -111,36 +110,18 @@ export function HomeCommunitySections() {
     }
   };
 
-  const handleLoadMoreReaders = async () => {
-    if (loadingMoreReaders) return;
-    setLoadingMoreReaders(true);
-    try {
-      const nextPage = readersPage + 1;
-      const res = await api.getCommunityDiscovery({ role: 'reader', page: nextPage, limit: 8 });
-      const nextItems: CommunityMemberCardData[] = Array.isArray(res?.items) ? res.items : [];
-      setReaders((prev) => {
-        const seen = new Set(prev.map((p) => p.id));
-        return [...prev, ...nextItems.filter((item) => !seen.has(item.id))];
-      });
-      setReadersPage(nextPage);
-    } finally {
-      setLoadingMoreReaders(false);
-    }
-  };
-
   if (loading) {
     return (
       <section className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-14" dir="rtl">
         <div className="glass-panel rounded-3xl p-10 border border-[#D8C5A8] dark:border-[#C5A15B]/25 flex items-center justify-center gap-3 text-[#604735] dark:text-[#E1C58B]">
           <Loader2 className="w-5 h-5 animate-spin text-[#C5A15B]" />
-          <span className="text-sm font-semibold">جاري تحميل مجتمع كتّاب وقرّاء حكاياتي...</span>
+          <span className="text-sm font-semibold">جاري تحميل كتّاب ودور نشر حكاياتي...</span>
         </div>
       </section>
     );
   }
 
-  const hasAnyMembers =
-    writers.length > 0 || publishingHouses.length > 0 || readers.length > 0;
+  const hasAnyMembers = writers.length > 0 || publishingHouses.length > 0;
   if (!hasAnyMembers) return null;
 
   const highlightMembers =
@@ -161,10 +142,10 @@ export function HomeCommunitySections() {
               <span>مجتمع حكاياتي الأدبي</span>
             </span>
             <h2 className="text-2xl sm:text-4xl font-black text-[#2A1F17] dark:text-[#F7F1E6]">
-              اكتشف المبدعين ودور النشر والقرّاء
+              اكتشف المبدعين ودور النشر
             </h2>
             <p className="text-xs sm:text-sm text-[#604735] dark:text-[#D5C7B2]/80 max-w-2xl leading-relaxed">
-              تصفح الحسابات المسجلة على المنصة، تابع كتّابك المفضلين ودور النشر المشاركة، وتعرّف على قرّاء يشاركونك نفس الشغف الأدبي.
+              تصفح حسابات الكتّاب ودور النشر المسجلة على المنصة، وتابع كتّابك المفضلين وإصداراتهم الجديدة.
             </p>
           </div>
 
@@ -174,7 +155,7 @@ export function HomeCommunitySections() {
               className="py-2.5 px-5 rounded-xl bg-gradient-to-l from-[#8C6B32] to-[#C5A15B] hover:brightness-110 text-[#1A120B] font-bold text-xs shadow-md flex items-center gap-2 transition-all"
             >
               <Search className="w-3.5 h-3.5" />
-              <span>البحث في دليل المجتمع ({totals.writers + totals.publishingHouses + totals.readers})</span>
+              <span>البحث في دليل المبدعين ({totals.writers + totals.publishingHouses})</span>
             </Link>
           </div>
         </div>
@@ -272,66 +253,7 @@ export function HomeCommunitySections() {
           </section>
         )}
 
-        {/* C. MEET OUR READERS */}
-        {readers.length > 0 && (
-          <section className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <h3 className="text-xl sm:text-2xl font-bold text-[#2A1F17] dark:text-[#F7F1E6] flex items-center gap-2.5">
-                  <Sparkles className="w-5 h-5 text-[#8C6B32] dark:text-[#C5A15B]" />
-                  <span>تعرّف على قرّاء حكاياتي</span>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#E5D7BF] dark:bg-[#2B1F15] text-[#594332] dark:text-[#E1C58B] border border-[#C5A15B]/30">
-                    {totals.readers}
-                  </span>
-                </h3>
-                <p className="text-xs text-[#604735] dark:text-[#D5C7B2]/75 mt-1">
-                  أعضاء المجتمع المهتمون بالقراءة والمجموعات الأدبية
-                </p>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <HorizontalScrollControls scrollRef={readersTrackRef} label="القرّاء" />
-                <Link
-                  href="/community?tab=directory&role=reader"
-                  className="text-xs font-bold text-[#8C6B32] dark:text-[#E1C58B] hover:underline flex items-center gap-1"
-                >
-                  <span>كل القرّاء</span>
-                  <ChevronLeft className="w-4 h-4" />
-                </Link>
-              </div>
-            </div>
-
-            <div
-              ref={readersTrackRef}
-              className="flex gap-5 overflow-x-auto pb-3 snap-x snap-mandatory scrollbar-thin"
-            >
-              {readers.map((reader, idx) => (
-                <div
-                  key={reader.id}
-                  className="w-[280px] sm:w-[300px] shrink-0 snap-start"
-                >
-                  <MemberDiscoveryCard member={reader} index={idx} className="h-full" />
-                </div>
-              ))}
-            </div>
-
-            {readers.length < totals.readers && (
-              <div className="flex justify-center pt-1">
-                <button
-                  type="button"
-                  onClick={handleLoadMoreReaders}
-                  disabled={loadingMoreReaders}
-                  className="px-5 py-2.5 rounded-xl border border-[#C5A15B]/45 bg-[#EFE5D4]/80 dark:bg-[#241A12] text-[#4A3525] dark:text-[#E1C58B] hover:bg-[#C5A15B]/20 text-xs font-bold transition-colors flex items-center gap-2 disabled:opacity-60"
-                >
-                  {loadingMoreReaders && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>عرض المزيد من القرّاء ({readers.length} / {totals.readers})</span>
-                </button>
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* D. FEATURED & RECENTLY JOINED SPOTLIGHT STRIP */}
+        {/* C. FEATURED & RECENTLY JOINED SPOTLIGHT STRIP */}
         {highlightMembers.length > 0 && (
           <section className="rounded-3xl border border-[#D8C5A8] dark:border-[#C5A15B]/25 bg-[#FAF5ED]/75 dark:bg-[#19120C] p-6 sm:p-8 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
