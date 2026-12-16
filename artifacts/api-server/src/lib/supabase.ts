@@ -28,3 +28,30 @@ export function createUserScopedClient(jwtToken: string): SupabaseClient {
     },
   });
 }
+
+/**
+ * Fetches all matching rows across PostgREST 1,000-row pages.
+ * Pass a builder that applies `.range(from, to)` on each page.
+ */
+export async function fetchAllRows<T = any>(
+  buildPageQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
+  pageSize = 1000
+): Promise<{ data: T[]; error: any }> {
+  const all: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await buildPageQuery(from, from + pageSize - 1);
+    if (error) {
+      return { data: all, error };
+    }
+    const chunk = data || [];
+    all.push(...chunk);
+    if (chunk.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+
+  return { data: all, error: null };
+}

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
-import { supabaseAdmin } from '../lib/supabase';
+import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
 
 const router: IRouter = Router();
 
@@ -171,10 +171,13 @@ router.put('/editorial/submissions/:id/status', requireRole('admin'), async (req
 // ---------------------------------------------------------------------------
 router.get('/admin/users', requireRole('admin'), async (_req, res) => {
   try {
-    const { data: profiles, error } = await supabaseAdmin
-      .from('profiles')
-      .select('id, email, display_name, avatar_url, role, is_active, created_at, last_login_at')
-      .order('created_at', { ascending: false });
+    const { data: profiles, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('profiles')
+        .select('id, email, display_name, avatar_url, role, is_active, created_at, last_login_at')
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    );
 
     if (error) {
       return res.status(500).json({ error: error.message });

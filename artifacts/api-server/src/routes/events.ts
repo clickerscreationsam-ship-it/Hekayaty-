@@ -1,6 +1,6 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
-import { supabaseAdmin } from '../lib/supabase';
+import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import crypto from 'crypto';
 
 export const eventsRouter: IRouter = Router();
@@ -297,11 +297,14 @@ function tallyRoundVotes(roundMeta: any, roundVotes: any[]) {
 async function resolveAllEventsMap() {
   const [{ data: dbEvents }, { data: eventLogs }] = await Promise.all([
     supabaseAdmin.from('events').select('*').order('created_at', { ascending: false }),
-    supabaseAdmin
-      .from('audit_logs')
-      .select('*')
-      .eq('resource_type', 'event')
-      .order('created_at', { ascending: false }),
+    fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('audit_logs')
+        .select('*')
+        .eq('resource_type', 'event')
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    ),
   ]);
 
   const deletedIds = new Set<string>();
@@ -379,21 +382,24 @@ async function getEventHydrated(idOrSlug: string) {
 
   const eventId = event.id;
 
-  // Retrieve all related records from audit_logs for this event
-  const { data: logs } = await supabaseAdmin
-    .from('audit_logs')
-    .select('*')
-    .in('resource_type', [
-      'event',
-      'competition',
-      'voting_round',
-      'vote',
-      'submission',
-      'award',
-      'announcement',
-      'event_registration',
-    ])
-    .order('created_at', { ascending: false });
+  // Retrieve all related records across PostgREST pages for this event
+  const { data: logs } = await fetchAllRows((from, to) =>
+    supabaseAdmin
+      .from('audit_logs')
+      .select('*')
+      .in('resource_type', [
+        'event',
+        'competition',
+        'voting_round',
+        'vote',
+        'submission',
+        'award',
+        'announcement',
+        'event_registration',
+      ])
+      .order('created_at', { ascending: false })
+      .range(from, to)
+  );
 
   const allLogs = logs || [];
 
@@ -524,21 +530,31 @@ eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
   try {
     const { userId } = req.params;
 
-    const [{ data: profile }, allEvents, { data: logs }] = await Promise.all([
+    const [{ data: profile }, allEvents, { data: metaLogs }, { data: voteLogsData }] = await Promise.all([
       supabaseAdmin
         .from('profiles')
         .select('id, display_name, role, avatar_url, bio')
         .eq('id', userId)
         .maybeSingle(),
       resolveAllEventsMap(),
-      supabaseAdmin
-        .from('audit_logs')
-        .select('*')
-        .in('resource_type', ['voting_round', 'competition', 'vote'])
-        .order('created_at', { ascending: false }),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('*')
+          .in('resource_type', ['voting_round', 'competition'])
+          .order('created_at', { ascending: false })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('resource_id, user_id, metadata')
+          .eq('resource_type', 'vote')
+          .range(from, to)
+      ),
     ]);
 
-    const allLogs = logs || [];
+    const allLogs = metaLogs || [];
     const compNameMap = new Map<string, string>();
     allLogs
       .filter((l) => l.resource_type === 'competition')
@@ -553,7 +569,7 @@ eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
     });
 
     const roundLogs = allLogs.filter((l) => l.resource_type === 'voting_round');
-    const voteLogs = allLogs.filter((l) => l.resource_type === 'vote');
+    const voteLogs = voteLogsData || [];
 
     const wins: any[] = [];
 
@@ -619,18 +635,27 @@ eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
 // GET /api/events/voting-spotlight — Top 5 ranked nominees for Home showcase
 eventsRouter.get('/voting-spotlight', async (_req, res) => {
   try {
-    const [allEvents, { data: logs }] = await Promise.all([
+    const [allEvents, { data: roundLogsData }, { data: voteLogsData }] = await Promise.all([
       resolveAllEventsMap(),
-      supabaseAdmin
-        .from('audit_logs')
-        .select('*')
-        .in('resource_type', ['voting_round', 'vote'])
-        .order('created_at', { ascending: false }),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('*')
+          .eq('resource_type', 'voting_round')
+          .order('created_at', { ascending: false })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('resource_id, user_id, metadata')
+          .eq('resource_type', 'vote')
+          .range(from, to)
+      ),
     ]);
 
-    const allLogs = logs || [];
-    const roundLogs = allLogs.filter((l) => l.resource_type === 'voting_round');
-    const voteLogs = allLogs.filter((l) => l.resource_type === 'vote');
+    const roundLogs = roundLogsData || [];
+    const voteLogs = voteLogsData || [];
 
     if (roundLogs.length === 0) {
       return res.json({ round: null, topWriters: [] });
@@ -804,11 +829,14 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
     const rawNominees = roundLog.metadata?.nominees || [];
     const linkedIds = rawNominees.map((n: any) => n?.userId).filter(Boolean);
     const [{ data: voteLogs }, profileMap] = await Promise.all([
-      supabaseAdmin
-        .from('audit_logs')
-        .select('*')
-        .eq('resource_type', 'vote')
-        .eq('resource_id', roundId),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('*')
+          .eq('resource_type', 'vote')
+          .eq('resource_id', roundId)
+          .range(from, to)
+      ),
       fetchProfilesMapByIds(linkedIds),
     ]);
 
@@ -1137,21 +1165,27 @@ adminEventsRouter.use(requireRole('admin'));
 // GET /api/admin/events/activities — Get all voting rounds, competitions, and awards
 adminEventsRouter.get('/activities', async (req: any, res) => {
   try {
-    const { data: logs, error } = await supabaseAdmin
-      .from('audit_logs')
-      .select('*')
-      .in('resource_type', ['voting_round', 'competition', 'award'])
-      .order('created_at', { ascending: false });
+    const [{ data: logs, error }, { data: voteLogs }] = await Promise.all([
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('*')
+          .in('resource_type', ['voting_round', 'competition', 'award'])
+          .order('created_at', { ascending: false })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('resource_id, user_id, metadata')
+          .eq('resource_type', 'vote')
+          .range(from, to)
+      ),
+    ]);
 
     if (error) throw error;
 
     const allLogs = logs || [];
-
-    // Fetch all cast vote logs (including user_id for unique voter count)
-    const { data: voteLogs } = await supabaseAdmin
-      .from('audit_logs')
-      .select('resource_id, user_id, metadata')
-      .eq('resource_type', 'vote');
 
     const votesByRound = new Map<string, any[]>();
     (voteLogs || []).forEach((v) => {

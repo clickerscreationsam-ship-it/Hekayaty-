@@ -1,4 +1,4 @@
-import { supabaseAdmin } from '../lib/supabase';
+import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import type { ContentType } from './engagementService';
 
 export type AccountRole = 'reader' | 'writer' | 'publishing_house' | 'admin';
@@ -174,11 +174,14 @@ function ensureSet(map: Map<string, Set<string>>, key: string): Set<string> {
 class CommunityService {
   private async fetchOverlays(): Promise<Map<string, CommunityOverlay>> {
     const map = new Map<string, CommunityOverlay>();
-    const { data } = await supabaseAdmin
-      .from('audit_logs')
-      .select('resource_id, action, metadata, created_at')
-      .eq('resource_type', 'profile_community')
-      .order('created_at', { ascending: true });
+    const { data } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('audit_logs')
+        .select('resource_id, action, metadata, created_at')
+        .eq('resource_type', 'profile_community')
+        .order('created_at', { ascending: true })
+        .range(from, to)
+    );
 
     for (const row of data || []) {
       const id = String(row.resource_id || '');
@@ -210,14 +213,20 @@ class CommunityService {
     const followingByUser = new Map<string, Set<string>>();
 
     const [{ data: follows }, { data: fallbackLogs }] = await Promise.all([
-      supabaseAdmin
-        .from('content_follows')
-        .select('user_id, content_type, content_id'),
-      supabaseAdmin
-        .from('audit_logs')
-        .select('user_id, resource_id, action, created_at')
-        .eq('resource_type', 'community_follow')
-        .order('created_at', { ascending: true }),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('content_follows')
+          .select('user_id, content_type, content_id')
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('user_id, resource_id, action, created_at')
+          .eq('resource_type', 'community_follow')
+          .order('created_at', { ascending: true })
+          .range(from, to)
+      ),
     ]);
 
     for (const f of follows || []) {
@@ -250,12 +259,14 @@ class CommunityService {
   }
 
   private async fetchAllRawProfiles(): Promise<any[]> {
-    // Select '*' so optional migrated columns (username, cover_url, etc.) work cleanly when present,
-    // and missing columns are safely merged from overlays without failing queries.
-    const { data, error } = await supabaseAdmin
-      .from('profiles')
-      .select('*')
-      .order('created_at', { ascending: false });
+    // Select '*' across PostgREST 1,000-row pages so all profiles are retrieved
+    const { data, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('profiles')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    );
 
     if (error) {
       throw new Error(error.message || 'تعذر تحميل حسابات المجتمع');
@@ -935,13 +946,13 @@ class CommunityService {
   }
 
   async getMyCommunitySettings(userId: string) {
-    const [rawProfiles, overlays, followIndex] = await Promise.all([
-      this.fetchAllRawProfiles(),
+    const [{ data: raw, error: profErr }, overlays, followIndex] = await Promise.all([
+      supabaseAdmin.from('profiles').select('*').eq('id', userId).maybeSingle(),
       this.fetchOverlays(),
       this.fetchAccountFollowIndex(),
     ]);
 
-    const raw = rawProfiles.find((r) => String(r.id) === userId);
+    if (profErr) throw new Error(profErr.message || 'تعذر تحميل الملف الشخصي');
     if (!raw) throw new Error('الملف الشخصي غير موجود');
 
     const hydrated = this.hydrateProfileRecord(raw, overlays.get(userId), followIndex, userId);

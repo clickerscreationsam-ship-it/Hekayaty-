@@ -1,6 +1,6 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
-import { supabaseAdmin } from '../lib/supabase';
+import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import { getPublicationStatus, setPublicationStatus, isDraft, isPublished, syncPublicationStatuses } from '../lib/publicationStatus';
 
 function toValidUuidOrNull(val: any): string | null {
@@ -48,7 +48,9 @@ router.get('/overview', async (_req, res) => {
       appsRes,
       logsRes,
     ] = await Promise.all([
-      supabaseAdmin.from('profiles').select('id, role, is_active, created_at'),
+      fetchAllRows((from, to) =>
+        supabaseAdmin.from('profiles').select('id, role, is_active, created_at').range(from, to)
+      ),
       supabaseAdmin.from('worlds').select('id, alignment', { count: 'exact' }),
       supabaseAdmin.from('characters').select('id, classification', { count: 'exact' }),
       supabaseAdmin.from('comics').select('id, classification, is_featured', { count: 'exact' }),
@@ -1848,10 +1850,13 @@ router.delete('/timeline/:id', async (req, res) => {
 router.get('/creators-directory', async (_req, res) => {
   try {
     const [profilesRes, creatorsRes] = await Promise.all([
-      supabaseAdmin
-        .from('profiles')
-        .select('id, display_name, email, role, avatar_url, bio, is_active')
-        .in('role', ['writer', 'publishing_house']),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('profiles')
+          .select('id, display_name, email, role, avatar_url, bio, is_active')
+          .in('role', ['writer', 'publishing_house'])
+          .range(from, to)
+      ),
       supabaseAdmin
         .from('creators')
         .select('*'),
