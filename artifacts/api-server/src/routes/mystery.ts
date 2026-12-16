@@ -1,6 +1,6 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
-import { supabaseAdmin } from '../lib/supabase';
+import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import { checkUserSubscriptionStatus, isSubscriptionGateActive } from '../services/subscriptionService';
 
 export const mysteryRouter: IRouter = Router();
@@ -96,11 +96,18 @@ async function logMysteryAction(
 
 // Helper: Get all episodes merged with audit_logs & automated schedule resolution
 async function getAllEpisodesHydrated() {
-  const { data: logs } = await supabaseAdmin
-    .from('audit_logs')
-    .select('*')
-    .eq('resource_type', 'mystery_episode')
-    .order('created_at', { ascending: false });
+  const { data: logs, error } = await fetchAllRows((from, to) =>
+    supabaseAdmin
+      .from('audit_logs')
+      .select('*')
+      .eq('resource_type', 'mystery_episode')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to)
+  );
+  if (error) {
+    throw new Error(error.message || 'تعذر تحميل حلقات اللغز');
+  }
 
   const deletedIds = new Set<string>();
   const customEpisodesMap = new Map<string, any>();

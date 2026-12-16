@@ -1,4 +1,4 @@
-import { supabaseAdmin } from '../lib/supabase';
+import { chunkArray, fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import { buildFallbackUsername, profilePathForRole } from './communityService';
 
 export type ContentType = 'novel' | 'story' | 'comic' | 'series' | 'episode' | 'chapter' | 'author' | 'publisher' | 'reader' | 'user';
@@ -200,17 +200,20 @@ class EngagementService {
 
   async getUserLikes(userId: string, contentType?: ContentType): Promise<any[]> {
     try {
-      let query = supabaseAdmin
-        .from('content_likes')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
+      const { data, error } = await fetchAllRows((from, to) => {
+        let query = supabaseAdmin
+          .from('content_likes')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true });
 
-      if (contentType) {
-        query = query.eq('content_type', contentType);
-      }
+        if (contentType) {
+          query = query.eq('content_type', contentType);
+        }
+        return query.range(from, to);
+      });
 
-      const { data, error } = await query;
       if (!error && data) {
         return await this.enrichEngagementItems(data);
       }
@@ -361,17 +364,20 @@ class EngagementService {
 
   async getUserFollowing(userId: string, contentType?: ContentType): Promise<any[]> {
     try {
-      let query = supabaseAdmin
-        .from('content_follows')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
+      const { data, error } = await fetchAllRows((from, to) => {
+        let query = supabaseAdmin
+          .from('content_follows')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true });
 
-      if (contentType) {
-        query = query.eq('content_type', contentType);
-      }
+        if (contentType) {
+          query = query.eq('content_type', contentType);
+        }
+        return query.range(from, to);
+      });
 
-      const { data, error } = await query;
       if (!error && data) {
         return await this.enrichEngagementItems(data);
       }
@@ -420,75 +426,81 @@ class EngagementService {
     const profilesMap = new Map<string, any>();
 
     await Promise.all([
-      storyIds.size > 0
-        ? supabaseAdmin
-            .from('stories')
-            .select('id, title_ar, cover_image_url, author_ar, author, genres_ar')
-            .in('id', Array.from(storyIds))
-            .then(({ data }) => (data || []).forEach((s: any) => storiesMap.set(String(s.id), s)))
-        : Promise.resolve(),
-      comicIds.size > 0
-        ? supabaseAdmin
-            .from('comics')
-            .select('id, title_ar, cover_image_url, writer, genres_ar')
-            .in('id', Array.from(comicIds))
-            .then(({ data }) => (data || []).forEach((c: any) => comicsMap.set(String(c.id), c)))
-        : Promise.resolve(),
-      episodeIds.size > 0
-        ? supabaseAdmin
-            .from('series_episodes')
-            .select('id, series_id, title_ar, episode_number, cover_image_url')
-            .in('id', Array.from(episodeIds))
-            .then(({ data }) => {
-              (data || []).forEach((ep: any) => {
-                episodesMap.set(String(ep.id), ep);
-                if (ep.series_id) seriesKeys.add(String(ep.series_id));
-              });
-            })
-        : Promise.resolve(),
-      profileIds.size > 0
-        ? supabaseAdmin
-            .from('profiles')
-            .select('id, display_name, avatar_url, role')
-            .in('id', Array.from(profileIds))
-            .then(({ data }) => (data || []).forEach((p: any) => profilesMap.set(String(p.id), p)))
-        : Promise.resolve(),
+      ...chunkArray(Array.from(storyIds), 250).map((chunk) =>
+        supabaseAdmin
+          .from('stories')
+          .select('id, title_ar, cover_image_url, author_ar, author, genres_ar')
+          .in('id', chunk)
+          .then(({ data }) => (data || []).forEach((s: any) => storiesMap.set(String(s.id), s)))
+      ),
+      ...chunkArray(Array.from(comicIds), 250).map((chunk) =>
+        supabaseAdmin
+          .from('comics')
+          .select('id, title_ar, cover_image_url, writer, genres_ar')
+          .in('id', chunk)
+          .then(({ data }) => (data || []).forEach((c: any) => comicsMap.set(String(c.id), c)))
+      ),
+      ...chunkArray(Array.from(episodeIds), 250).map((chunk) =>
+        supabaseAdmin
+          .from('series_episodes')
+          .select('id, series_id, title_ar, episode_number, cover_image_url')
+          .in('id', chunk)
+          .then(({ data }) => {
+            (data || []).forEach((ep: any) => {
+              episodesMap.set(String(ep.id), ep);
+              if (ep.series_id) seriesKeys.add(String(ep.series_id));
+            });
+          })
+      ),
+      ...chunkArray(Array.from(profileIds), 250).map((chunk) =>
+        supabaseAdmin
+          .from('profiles')
+          .select('id, display_name, avatar_url, role')
+          .in('id', chunk)
+          .then(({ data }) => (data || []).forEach((p: any) => profilesMap.set(String(p.id), p)))
+      ),
     ]);
 
     if (seriesKeys.size > 0) {
-      const keys = Array.from(seriesKeys);
+      const keyChunks = chunkArray(Array.from(seriesKeys), 250);
       await Promise.all([
-        supabaseAdmin
-          .from('series_platform')
-          .select('id, slug, title_ar, cover_image_url, genre, format, author_name')
-          .in('id', keys)
-          .then(({ data }) => {
-            (data || []).forEach((s: any) => {
-              seriesMap.set(String(s.id), s);
-              if (s.slug) seriesMap.set(String(s.slug), s);
-            });
-          }),
-        supabaseAdmin
-          .from('series_platform')
-          .select('id, slug, title_ar, cover_image_url, genre, format, author_name')
-          .in('slug', keys)
-          .then(({ data }) => {
-            (data || []).forEach((s: any) => {
-              seriesMap.set(String(s.id), s);
-              if (s.slug) seriesMap.set(String(s.slug), s);
-            });
-          }),
-        supabaseAdmin
-          .from('series')
-          .select('id, title_ar, cover_image_url, genres_ar')
-          .in('id', keys)
-          .then(({ data }) => {
-            (data || []).forEach((s: any) => {
-              if (!seriesMap.has(String(s.id))) {
+        ...keyChunks.map((keys) =>
+          supabaseAdmin
+            .from('series_platform')
+            .select('id, slug, title_ar, cover_image_url, genre, format, author_name')
+            .in('id', keys)
+            .then(({ data }) => {
+              (data || []).forEach((s: any) => {
                 seriesMap.set(String(s.id), s);
-              }
-            });
-          }),
+                if (s.slug) seriesMap.set(String(s.slug), s);
+              });
+            })
+        ),
+        ...keyChunks.map((keys) =>
+          supabaseAdmin
+            .from('series_platform')
+            .select('id, slug, title_ar, cover_image_url, genre, format, author_name')
+            .in('slug', keys)
+            .then(({ data }) => {
+              (data || []).forEach((s: any) => {
+                seriesMap.set(String(s.id), s);
+                if (s.slug) seriesMap.set(String(s.slug), s);
+              });
+            })
+        ),
+        ...keyChunks.map((keys) =>
+          supabaseAdmin
+            .from('series')
+            .select('id, title_ar, cover_image_url, genres_ar')
+            .in('id', keys)
+            .then(({ data }) => {
+              (data || []).forEach((s: any) => {
+                if (!seriesMap.has(String(s.id))) {
+                  seriesMap.set(String(s.id), s);
+                }
+              });
+            })
+        ),
       ]);
     }
 
@@ -804,14 +816,18 @@ class EngagementService {
     let followerUserIds: string[] = [];
 
     try {
-      // 1. Fetch all users following this content
-      const { data: directFollows } = await supabaseAdmin
-        .from('content_follows')
-        .select('user_id')
-        .eq('content_type', contentType)
-        .eq('content_id', contentId);
+      // 1. Paginate all users following this content cleanly beyond 1,000 rows
+      const { data: directFollows, error: followErr } = await fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('content_follows')
+          .select('user_id, id')
+          .eq('content_type', contentType)
+          .eq('content_id', contentId)
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
 
-      if (directFollows) {
+      if (!followErr && directFollows) {
         followerUserIds = directFollows.map((f) => f.user_id);
       }
     } catch {

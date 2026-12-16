@@ -199,14 +199,18 @@ function ensureSet(map: Map<string, Set<string>>, key: string): Set<string> {
 class CommunityService {
   private async fetchOverlays(): Promise<Map<string, CommunityOverlay>> {
     const map = new Map<string, CommunityOverlay>();
-    const { data } = await fetchAllRows((from, to) =>
+    const { data, error } = await fetchAllRows((from, to) =>
       supabaseAdmin
         .from('audit_logs')
-        .select('resource_id, action, metadata, created_at')
+        .select('id, resource_id, action, metadata, created_at')
         .eq('resource_type', 'profile_community')
         .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
         .range(from, to)
     );
+    if (error) {
+      throw new Error(error.message || 'تعذر تحميل إعدادات المجتمع');
+    }
 
     for (const row of data || []) {
       const id = String(row.resource_id || '');
@@ -237,22 +241,32 @@ class CommunityService {
     const followersByTarget = new Map<string, Set<string>>();
     const followingByUser = new Map<string, Set<string>>();
 
-    const [{ data: follows }, { data: fallbackLogs }] = await Promise.all([
+    const [followsRes, fallbackRes] = await Promise.all([
       fetchAllRows((from, to) =>
         supabaseAdmin
           .from('content_follows')
-          .select('user_id, content_type, content_id')
+          .select('id, user_id, content_type, content_id')
+          .order('id', { ascending: true })
           .range(from, to)
       ),
       fetchAllRows((from, to) =>
         supabaseAdmin
           .from('audit_logs')
-          .select('user_id, resource_id, action, created_at')
+          .select('id, user_id, resource_id, action, created_at')
           .eq('resource_type', 'community_follow')
           .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
           .range(from, to)
       ),
     ]);
+    if (followsRes.error) {
+      throw new Error(followsRes.error.message || 'تعذر تحميل بيانات المتابعات');
+    }
+    if (fallbackRes.error) {
+      throw new Error(fallbackRes.error.message || 'تعذر تحميل سجل المتابعات');
+    }
+    const follows = followsRes.data;
+    const fallbackLogs = fallbackRes.data;
 
     for (const f of follows || []) {
       const ct = String(f.content_type || '').toLowerCase();
@@ -290,6 +304,7 @@ class CommunityService {
         .from('profiles')
         .select('*')
         .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
         .range(from, to)
     );
 
@@ -301,23 +316,43 @@ class CommunityService {
 
   private async fetchCatalogSummary() {
     const [storiesRes, comicsRes, seriesRes, productsRes, collectionsRes] = await Promise.all([
-      supabaseAdmin
-        .from('stories')
-        .select('id, title_ar, title_en, author, author_ar, synopsis_ar, cover_image_url, genres_ar, genres, classification, created_by, year, is_featured'),
-      supabaseAdmin
-        .from('comics')
-        .select('id, title_ar, title_en, writer, artist, synopsis_ar, cover_image_url, genres_ar, genres, classification, created_by, year, is_featured, price_egp'),
-      supabaseAdmin
-        .from('series_platform')
-        .select('id, slug, title_ar, title_en, short_description_ar, cover_image_url, format, status, genre, subgenres, author_name, publisher_name, classification, views_count, followers_count'),
-      supabaseAdmin
-        .from('products')
-        .select('id, publisher_id, content_type, content_id, name_ar, description_ar, price_egp, is_digital, cover_image_url, is_active')
-        .eq('is_active', true),
-      supabaseAdmin
-        .from('collections')
-        .select('id, user_id, name_ar, content_ids, is_public, created_at')
-        .eq('is_public', true),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('stories')
+          .select('id, title_ar, title_en, author, author_ar, synopsis_ar, cover_image_url, genres_ar, genres, classification, created_by, year, is_featured')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('comics')
+          .select('id, title_ar, title_en, writer, artist, synopsis_ar, cover_image_url, genres_ar, genres, classification, created_by, year, is_featured, price_egp')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('series_platform')
+          .select('id, slug, title_ar, title_en, short_description_ar, cover_image_url, format, status, genre, subgenres, author_name, publisher_name, classification, views_count, followers_count')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('products')
+          .select('id, publisher_id, content_type, content_id, name_ar, description_ar, price_egp, is_digital, cover_image_url, is_active')
+          .eq('is_active', true)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('collections')
+          .select('id, user_id, name_ar, content_ids, is_public, created_at')
+          .eq('is_public', true)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ]);
 
     return {

@@ -30,22 +30,38 @@ export function createUserScopedClient(jwtToken: string): SupabaseClient {
 }
 
 /**
- * Fetches all matching rows across PostgREST 1,000-row pages.
- * Pass a builder that applies `.range(from, to)` on each page.
+ * Splits large arrays into safe chunks for PostgREST `.in()` filters
+ * to avoid URL length / parameter count limits.
+ */
+export function chunkArray<T>(items: readonly T[], chunkSize = 500): T[][] {
+  const safeSize = Math.max(1, Math.floor(chunkSize));
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += safeSize) {
+    chunks.push(items.slice(i, i + safeSize));
+  }
+  return chunks;
+}
+
+/**
+ * Fetches all matching rows across PostgREST pages (capped at PostgREST's
+ * 1,000-row per-request limit) without returning partial data on error.
+ * Always supply a deterministic `.order(..., ...).order('id', ...)` in `buildPageQuery`.
  */
 export async function fetchAllRows<T = any>(
   buildPageQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
-  pageSize = 1000
+  requestedPageSize = 1000
 ): Promise<{ data: T[]; error: any }> {
+  const pageSize = Math.max(1, Math.min(1000, Math.floor(requestedPageSize)));
   const all: T[] = [];
   let from = 0;
 
   while (true) {
     const { data, error } = await buildPageQuery(from, from + pageSize - 1);
     if (error) {
-      return { data: all, error };
+      // Never return silently truncated partial pages as if they succeeded
+      return { data: [], error };
     }
-    const chunk = data || [];
+    const chunk = Array.isArray(data) ? data : [];
     all.push(...chunk);
     if (chunk.length < pageSize) {
       break;
@@ -54,4 +70,19 @@ export async function fetchAllRows<T = any>(
   }
 
   return { data: all, error: null };
+}
+
+/**
+ * Strict variant of `fetchAllRows` that throws on any database error so
+ * callers cannot accidentally treat a failed query as an empty result.
+ */
+export async function fetchAllRowsOrThrow<T = any>(
+  buildPageQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
+  pageSize = 1000
+): Promise<T[]> {
+  const { data, error } = await fetchAllRows<T>(buildPageQuery, pageSize);
+  if (error) {
+    throw new Error(error?.message || 'Database pagination query failed');
+  }
+  return data;
 }

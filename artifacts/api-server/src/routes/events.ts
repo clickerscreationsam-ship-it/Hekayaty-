@@ -1,6 +1,6 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
-import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
+import { chunkArray, fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import crypto from 'crypto';
 
 export const eventsRouter: IRouter = Router();
@@ -180,13 +180,17 @@ async function fetchProfilesMapByIds(userIds: string[]) {
   const uniqueIds = Array.from(new Set(userIds.map((id) => String(id || '').trim()).filter(Boolean)));
   const map = new Map<string, { display_name?: string | null; avatar_url?: string | null }>();
   if (uniqueIds.length === 0) return map;
-  const { data } = await supabaseAdmin
-    .from('profiles')
-    .select('id, display_name, avatar_url')
-    .in('id', uniqueIds);
-  (data || []).forEach((p: any) => {
-    map.set(String(p.id), p);
-  });
+  const chunks = chunkArray(uniqueIds, 250);
+  const results = await Promise.all(
+    chunks.map((chunk) =>
+      supabaseAdmin.from('profiles').select('id, display_name, avatar_url').in('id', chunk)
+    )
+  );
+  for (const { data } of results) {
+    (data || []).forEach((p: any) => {
+      map.set(String(p.id), p);
+    });
+  }
   return map;
 }
 
@@ -436,6 +440,7 @@ async function resolveAllEventsMap() {
         .select('*')
         .eq('resource_type', 'event')
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(from, to)
     ),
   ]);
@@ -531,6 +536,7 @@ async function getEventHydrated(idOrSlug: string) {
           'event_registration',
         ])
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(from, to)
     ),
     fetchVoteRecords(),
@@ -691,6 +697,7 @@ eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
           .select('*')
           .in('resource_type', ['voting_round', 'competition'])
           .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
           .range(from, to)
       ),
       fetchVoteRecords(),
@@ -810,6 +817,7 @@ eventsRouter.get('/voting-spotlight', async (_req, res) => {
           .select('*')
           .eq('resource_type', 'voting_round')
           .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
           .range(from, to)
       ),
       fetchVoteRecords(),
@@ -969,13 +977,17 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
 
     let roundLog = logs?.[0];
 
-    // Fallback: search in all voting_round logs
+    // Fallback: paginate across all voting_round logs with deterministic tie-breaker
     if (!roundLog) {
-      const { data: metaLogs } = await supabaseAdmin
-        .from('audit_logs')
-        .select('*')
-        .eq('resource_type', 'voting_round')
-        .order('created_at', { ascending: false });
+      const { data: metaLogs } = await fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('*')
+          .eq('resource_type', 'voting_round')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to)
+      );
 
       roundLog = (metaLogs || []).find(
         (l) => l.resource_id === roundId || l.metadata?.roundId === roundId
@@ -1375,6 +1387,7 @@ adminEventsRouter.get('/activities', async (req: any, res) => {
           .select('*')
           .in('resource_type', ['voting_round', 'competition', 'award'])
           .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
           .range(from, to)
       ),
       fetchVoteRecords(),

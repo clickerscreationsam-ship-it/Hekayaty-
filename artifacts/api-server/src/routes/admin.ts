@@ -36,7 +36,7 @@ async function logAdminAction(userId: string, action: string, resourceType: stri
 // ---------------------------------------------------------------------------
 router.get('/overview', async (_req, res) => {
   try {
-    // Run real database queries in parallel
+    // Run real paginated / count queries in parallel
     const [
       usersRes,
       worldsRes,
@@ -49,16 +49,55 @@ router.get('/overview', async (_req, res) => {
       logsRes,
     ] = await Promise.all([
       fetchAllRows((from, to) =>
-        supabaseAdmin.from('profiles').select('id, role, is_active, created_at').range(from, to)
+        supabaseAdmin
+          .from('profiles')
+          .select('id, role, is_active, created_at')
+          .order('id', { ascending: true })
+          .range(from, to)
       ),
-      supabaseAdmin.from('worlds').select('id, alignment', { count: 'exact' }),
-      supabaseAdmin.from('characters').select('id, classification', { count: 'exact' }),
-      supabaseAdmin.from('comics').select('id, classification, is_featured', { count: 'exact' }),
-      supabaseAdmin.from('stories').select('id, classification, is_featured', { count: 'exact' }),
-      supabaseAdmin.from('orders').select('id, total_amount_egp, status, created_at'),
-      supabaseAdmin.from('subscriptions').select('id, status', { count: 'exact' }),
-      supabaseAdmin.from('audit_logs').select('id').eq('action', 'creator_application_submitted'),
-      supabaseAdmin.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(10),
+      supabaseAdmin.from('worlds').select('id', { count: 'exact', head: true }),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('characters')
+          .select('id, alignment')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('comics')
+          .select('id, classification, is_featured')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('stories')
+          .select('id, classification, is_featured')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('orders')
+          .select('id, total_amount_egp, status, created_at')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      supabaseAdmin
+        .from('subscriptions')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'active'),
+      supabaseAdmin
+        .from('audit_logs')
+        .select('id', { count: 'exact', head: true })
+        .eq('action', 'creator_application_submitted'),
+      supabaseAdmin
+        .from('audit_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(10),
     ]);
 
     const users = usersRes.data || [];
@@ -95,16 +134,16 @@ router.get('/overview', async (_req, res) => {
         writersCount,
         publishersCount,
         adminsCount,
-        pendingApplications: appsRes.data?.length || 0,
+        pendingApplications: appsRes.count || 0,
       },
       content: {
         totalWorlds: worldsRes.count || 0,
-        totalCharacters: charactersRes.count || 0,
-        totalComics: comicsRes.count || 0,
-        totalStories: storiesRes.count || 0,
+        totalCharacters: characters.length,
+        totalComics: comics.length,
+        totalStories: stories.length,
         originalsCount,
         selectedCount,
-        totalPublications: (comicsRes.count || 0) + (storiesRes.count || 0),
+        totalPublications: comics.length + stories.length,
       },
       financial: {
         grossSales,
@@ -1168,13 +1207,45 @@ router.put('/users/:id/status', async (req, res) => {
 // ---------------------------------------------------------------------------
 // 8. CREATOR & PUBLISHING HOUSE APPLICATIONS
 // ---------------------------------------------------------------------------
-router.get('/creator-applications', async (_req, res) => {
+router.get('/creator-applications', async (req, res) => {
   try {
-    const { data: logs, error } = await supabaseAdmin
-      .from('audit_logs')
-      .select('*')
-      .eq('action', 'creator_application_submitted')
-      .order('created_at', { ascending: false });
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPagination) {
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+      const from = (page - 1) * limit;
+      const { data: logs, error, count } = await supabaseAdmin
+        .from('audit_logs')
+        .select('*', { count: 'exact' })
+        .eq('action', 'creator_application_submitted')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + limit - 1);
+
+      if (error) return res.status(500).json({ error: error.message });
+      return res.json({
+        items: (logs || []).map((l) => ({
+          id: l.id,
+          userId: l.user_id,
+          ...(l.metadata || {}),
+          createdAt: l.created_at,
+        })),
+        total: count || 0,
+        page,
+        limit,
+        hasMore: from + (logs?.length || 0) < (count || 0),
+      });
+    }
+
+    const { data: logs, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('audit_logs')
+        .select('*')
+        .eq('action', 'creator_application_submitted')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    );
 
     if (error) return res.status(500).json({ error: error.message });
 
@@ -1218,9 +1289,27 @@ router.put('/creator-applications/:userId', async (req, res) => {
 router.get('/financials/overview', async (_req, res) => {
   try {
     const [ordersRes, expensesRes] = await Promise.all([
-      supabaseAdmin.from('orders').select('*'),
-      supabaseAdmin.from('audit_logs').select('*').eq('resource_type', 'expense'),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('orders')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('audit_logs')
+          .select('*')
+          .eq('resource_type', 'expense')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to)
+      ),
     ]);
+
+    if (ordersRes.error) return res.status(500).json({ error: ordersRes.error.message });
+    if (expensesRes.error) return res.status(500).json({ error: expensesRes.error.message });
 
     const orders = ordersRes.data || [];
     const expenses = (expensesRes.data || []).map((e) => e.metadata || {});
@@ -1345,13 +1434,17 @@ router.delete('/products/:id', async (req, res) => {
 // ---------------------------------------------------------------------------
 // 11. AUDIT LOGS SEARCH
 // ---------------------------------------------------------------------------
-router.get('/audit-logs', async (_req, res) => {
+router.get('/audit-logs', async (req, res) => {
   try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+    const from = (page - 1) * limit;
     const { data, error } = await supabaseAdmin
       .from('audit_logs')
       .select('*, profiles(email, display_name)')
       .order('created_at', { ascending: false })
-      .limit(100);
+      .order('id', { ascending: false })
+      .range(from, from + limit - 1);
 
     if (error) return res.status(500).json({ error: error.message });
     return res.json(data || []);
@@ -1855,12 +1948,20 @@ router.get('/creators-directory', async (_req, res) => {
           .from('profiles')
           .select('id, display_name, email, role, avatar_url, bio, is_active')
           .in('role', ['writer', 'publishing_house'])
+          .order('id', { ascending: true })
           .range(from, to)
       ),
-      supabaseAdmin
-        .from('creators')
-        .select('*'),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('creators')
+          .select('*')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ]);
+
+    if (profilesRes.error) return res.status(500).json({ error: profilesRes.error.message });
+    if (creatorsRes.error) return res.status(500).json({ error: creatorsRes.error.message });
 
     const registeredAccounts = (profilesRes.data || []).map((p) => ({
       id: p.id,

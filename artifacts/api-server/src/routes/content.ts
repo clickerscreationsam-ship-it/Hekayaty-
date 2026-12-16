@@ -1,5 +1,5 @@
 import { Router, type IRouter } from 'express';
-import { supabaseAdmin } from '../lib/supabase';
+import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import { getPublicationStatus, isDraft, syncPublicationStatuses } from '../lib/publicationStatus';
 import { checkUserSubscriptionStatus, isSubscriptionGateActive } from '../services/subscriptionService';
 
@@ -164,7 +164,9 @@ function mapCreator(cr: any) {
 // ---------------------------------------------------------------------------
 router.get('/worlds', async (_req, res) => {
   try {
-    const { data, error } = await supabaseAdmin.from('worlds').select('*');
+    const { data, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin.from('worlds').select('*').order('id', { ascending: true }).range(from, to)
+    );
     if (error) return res.status(500).json({ error: error.message });
     return res.json((data || []).map(mapWorld));
   } catch (err: any) {
@@ -195,13 +197,13 @@ router.get('/worlds/:id', async (req, res) => {
 router.get('/characters', async (req, res) => {
   try {
     const { worldId, alignment, classification } = req.query;
-    let query = supabaseAdmin.from('characters').select('*');
-
-    if (worldId) query = query.eq('world_id', String(worldId));
-    if (alignment) query = query.eq('alignment', String(alignment));
-    if (classification) query = query.eq('classification', String(classification));
-
-    const { data, error } = await query;
+    const { data, error } = await fetchAllRows((from, to) => {
+      let query = supabaseAdmin.from('characters').select('*').order('id', { ascending: true });
+      if (worldId) query = query.eq('world_id', String(worldId));
+      if (alignment) query = query.eq('alignment', String(alignment));
+      if (classification) query = query.eq('classification', String(classification));
+      return query.range(from, to);
+    });
     if (error) return res.status(500).json({ error: error.message });
     return res.json((data || []).map(mapCharacter));
   } catch (err: any) {
@@ -256,9 +258,24 @@ function mapSeriesPlatformToSeries(s: any, publishedEpisodesCount = 0) {
 router.get('/series', async (_req, res) => {
   try {
     const [legacyRes, platformRes, episodesRes] = await Promise.all([
-      supabaseAdmin.from('series').select('*'),
-      supabaseAdmin.from('series_platform').select('*').order('created_at', { ascending: false }),
-      supabaseAdmin.from('series_episodes').select('id, series_id, status'),
+      fetchAllRows((from, to) =>
+        supabaseAdmin.from('series').select('*').order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('series_platform')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('series_episodes')
+          .select('id, series_id, status')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ]);
 
     if (legacyRes.error) return res.status(500).json({ error: legacyRes.error.message });
@@ -327,17 +344,33 @@ router.get('/comics', async (req, res) => {
   try {
     await syncPublicationStatuses();
     const { seriesId, worldId, classification, featured } = req.query;
-    let query = supabaseAdmin.from('comics').select('*');
-
-    if (seriesId) query = query.eq('series_id', String(seriesId));
-    if (worldId) query = query.eq('world_id', String(worldId));
-    if (classification) query = query.eq('classification', String(classification));
-    if (featured === 'true') query = query.eq('is_featured', true);
 
     const [comicsRes, platformRes, episodesRes] = await Promise.all([
-      query,
-      supabaseAdmin.from('series_platform').select('*').order('created_at', { ascending: false }),
-      supabaseAdmin.from('series_episodes').select('*').eq('status', 'published').order('episode_number', { ascending: true }),
+      fetchAllRows((from, to) => {
+        let query = supabaseAdmin.from('comics').select('*').order('id', { ascending: true });
+        if (seriesId) query = query.eq('series_id', String(seriesId));
+        if (worldId) query = query.eq('world_id', String(worldId));
+        if (classification) query = query.eq('classification', String(classification));
+        if (featured === 'true') query = query.eq('is_featured', true);
+        return query.range(from, to);
+      }),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('series_platform')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('series_episodes')
+          .select('*')
+          .eq('status', 'published')
+          .order('episode_number', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ]);
 
     if (comicsRes.error) return res.status(500).json({ error: comicsRes.error.message });
@@ -535,13 +568,13 @@ router.get('/stories', async (req, res) => {
   try {
     await syncPublicationStatuses();
     const { worldId, classification, featured } = req.query;
-    let query = supabaseAdmin.from('stories').select('*');
-
-    if (worldId) query = query.eq('world_id', String(worldId));
-    if (classification) query = query.eq('classification', String(classification));
-    if (featured === 'true') query = query.eq('is_featured', true);
-
-    const { data, error } = await query;
+    const { data, error } = await fetchAllRows((from, to) => {
+      let query = supabaseAdmin.from('stories').select('*').order('id', { ascending: true });
+      if (worldId) query = query.eq('world_id', String(worldId));
+      if (classification) query = query.eq('classification', String(classification));
+      if (featured === 'true') query = query.eq('is_featured', true);
+      return query.range(from, to);
+    });
     if (error) return res.status(500).json({ error: error.message });
     
     const isAdmin = await checkIsAdmin(req);
@@ -719,11 +752,12 @@ router.get('/stories/:id/chapters', async (req, res) => {
 router.get('/timeline', async (req, res) => {
   try {
     const { era, category } = req.query;
-    let query = supabaseAdmin.from('timeline_events').select('*');
-    if (era) query = query.eq('era', String(era));
-    if (category) query = query.eq('category', String(category));
-
-    const { data, error } = await query;
+    const { data, error } = await fetchAllRows((from, to) => {
+      let query = supabaseAdmin.from('timeline_events').select('*').order('id', { ascending: true });
+      if (era) query = query.eq('era', String(era));
+      if (category) query = query.eq('category', String(category));
+      return query.range(from, to);
+    });
     if (error) return res.status(500).json({ error: error.message });
     return res.json(
       (data || []).map((t) => ({
@@ -745,10 +779,11 @@ router.get('/timeline', async (req, res) => {
 router.get('/encyclopedia', async (req, res) => {
   try {
     const { category } = req.query;
-    let query = supabaseAdmin.from('encyclopedia_entries').select('*');
-    if (category) query = query.eq('category', String(category));
-
-    const { data, error } = await query;
+    const { data, error } = await fetchAllRows((from, to) => {
+      let query = supabaseAdmin.from('encyclopedia_entries').select('*').order('id', { ascending: true });
+      if (category) query = query.eq('category', String(category));
+      return query.range(from, to);
+    });
     if (error) return res.status(500).json({ error: error.message });
     return res.json(
       (data || []).map((e) => ({
@@ -795,10 +830,14 @@ router.get('/encyclopedia/:id', async (req, res) => {
 
 router.get('/news', async (_req, res) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from('news_articles')
-      .select('*')
-      .order('published_at', { ascending: false });
+    const { data, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('news_articles')
+        .select('*')
+        .order('published_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
 
     if (error) return res.status(500).json({ error: error.message });
     return res.json(
@@ -825,7 +864,9 @@ router.get('/news', async (_req, res) => {
 
 router.get('/cards', async (_req, res) => {
   try {
-    const { data, error } = await supabaseAdmin.from('card_game_cards').select('*');
+    const { data, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin.from('card_game_cards').select('*').order('id', { ascending: true }).range(from, to)
+    );
     if (error) return res.status(500).json({ error: error.message });
     return res.json(
       (data || []).map((c) => ({
@@ -848,7 +889,9 @@ router.get('/cards', async (_req, res) => {
 // ---------------------------------------------------------------------------
 router.get('/creators', async (_req, res) => {
   try {
-    const { data, error } = await supabaseAdmin.from('creators').select('*');
+    const { data, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin.from('creators').select('*').order('id', { ascending: true }).range(from, to)
+    );
     if (error) return res.status(500).json({ error: error.message });
     return res.json((data || []).map(mapCreator));
   } catch (err: any) {

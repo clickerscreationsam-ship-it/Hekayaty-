@@ -1,7 +1,7 @@
 import { Router, type IRouter } from 'express';
 import crypto from 'node:crypto';
 import { requireAuth, requireRole } from '../middlewares/auth';
-import { supabaseAdmin } from '../lib/supabase';
+import { chunkArray, fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import {
   defaultPlans,
   getPlansFromDb,
@@ -51,13 +51,17 @@ async function fetchProfilesMap(userIds: string[]): Promise<Map<string, { displa
   const map = new Map<string, { display_name?: string; email?: string }>();
   if (uniqueIds.length === 0) return map;
   try {
-    const { data } = await supabaseAdmin
-      .from('profiles')
-      .select('id, display_name, email')
-      .in('id', uniqueIds);
-    (data || []).forEach((p: any) => {
-      map.set(p.id, { display_name: p.display_name, email: p.email });
-    });
+    const chunks = chunkArray(uniqueIds, 250);
+    const results = await Promise.all(
+      chunks.map((chunk) =>
+        supabaseAdmin.from('profiles').select('id, display_name, email').in('id', chunk)
+      )
+    );
+    for (const { data } of results) {
+      (data || []).forEach((p: any) => {
+        map.set(p.id, { display_name: p.display_name, email: p.email });
+      });
+    }
   } catch {
     // Ignore profile enrichment errors
   }
@@ -656,9 +660,27 @@ adminSubscriptionsRouter.get('/overview', async (_req, res) => {
     let allCodes: any[] = [];
 
     const [subsRes, reqsRes, codesRes] = await Promise.all([
-      supabaseAdmin.from('subscriptions').select('status, source, end_date'),
-      supabaseAdmin.from('subscription_payment_requests').select('status, price_egp'),
-      supabaseAdmin.from('subscription_codes').select('is_redeemed, is_active'),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('subscriptions')
+          .select('status, source, end_date')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('subscription_payment_requests')
+          .select('status, price_egp')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('subscription_codes')
+          .select('is_redeemed, is_active')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ]);
 
     allSubs = !subsRes.error && subsRes.data ? subsRes.data : getInMemorySubscriptions();
@@ -1117,7 +1139,14 @@ adminSubscriptionsRouter.get('/active', async (req, res) => {
   try {
     const { status, search } = req.query;
     const [{ data, error }, plans] = await Promise.all([
-      supabaseAdmin.from('subscriptions').select('*').order('created_at', { ascending: false }),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('subscriptions')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
       getPlansFromDb({ includeArchived: true }),
     ]);
 
@@ -1325,8 +1354,14 @@ adminSubscriptionsRouter.post('/codes/generate', async (req: any, res) => {
     const numCodes = Math.min(500, Math.max(1, Number(count)));
     const days = Math.max(1, Number(durationDays));
 
-    // Fetch existing codes to guarantee uniqueness
-    const { data: existingDbCodes } = await supabaseAdmin.from('subscription_codes').select('code');
+    // Fetch all existing codes cleanly across pages to guarantee uniqueness
+    const { data: existingDbCodes } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('subscription_codes')
+        .select('code')
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
     const existingSet = new Set<string>([
       ...(existingDbCodes || []).map((c: any) => c.code),
       ...getInMemoryCodes().map((c) => c.code),
@@ -1407,8 +1442,22 @@ adminSubscriptionsRouter.get('/codes', async (req, res) => {
   try {
     const { search, status } = req.query;
     const [{ data, error }, { data: batchesData }] = await Promise.all([
-      supabaseAdmin.from('subscription_codes').select('*').order('created_at', { ascending: false }),
-      supabaseAdmin.from('subscription_code_batches').select('*').order('created_at', { ascending: false }),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('subscription_codes')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('subscription_code_batches')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ]);
 
     const batchMap = new Map<string, any>();
@@ -1456,10 +1505,14 @@ adminSubscriptionsRouter.get('/codes', async (req, res) => {
 // GET /api/admin/subscriptions/codes/export — Export codes as CSV from Supabase
 adminSubscriptionsRouter.get('/codes/export', async (_req, res) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from('subscription_codes')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const { data, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('subscription_codes')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
 
     const list = !error && data ? data : getInMemoryCodes();
     const csvRows = ['الكود,المدة (أيام),تاريخ الإنشاء,مستخدم,تاريخ الاستخدام,الحالة'];

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth } from '../middlewares/auth';
-import { supabaseAdmin } from '../lib/supabase';
+import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
 
 const router: IRouter = Router();
 
@@ -15,10 +15,15 @@ const userCollectionsStore = new Map<string, any[]>();
 router.get('/progress', async (req, res) => {
   try {
     if (req.user?.id) {
-      const { data, error } = await supabaseAdmin
-        .from('reading_progress')
-        .select('*')
-        .eq('user_id', req.user.id);
+      const { data, error } = await fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('reading_progress')
+          .select('*')
+          .eq('user_id', req.user!.id)
+          .order('updated_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
 
       if (!error && data) {
         return res.json(
@@ -96,10 +101,15 @@ router.post('/progress', async (req, res) => {
 router.get('/favorites', async (req, res) => {
   try {
     if (req.user?.id) {
-      const { data, error } = await supabaseAdmin
-        .from('favorites')
-        .select('*')
-        .eq('user_id', req.user.id);
+      const { data, error } = await fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('favorites')
+          .select('*')
+          .eq('user_id', req.user!.id)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
 
       if (!error && data) {
         return res.json(
@@ -190,10 +200,15 @@ router.post('/favorites/toggle', async (req, res) => {
 router.get('/collections', async (req, res) => {
   try {
     if (req.user?.id) {
-      const { data, error } = await supabaseAdmin
-        .from('collections')
-        .select('*')
-        .eq('user_id', req.user.id);
+      const { data, error } = await fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('collections')
+          .select('*')
+          .eq('user_id', req.user!.id)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
 
       if (!error && data && data.length > 0) {
         return res.json(
@@ -270,11 +285,16 @@ router.post('/collections', requireAuth, async (req, res) => {
 router.get('/notifications', async (req, res) => {
   try {
     if (req.user?.id) {
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+      const from = (page - 1) * limit;
       const { data, error } = await supabaseAdmin
         .from('notifications')
         .select('*')
         .eq('user_id', req.user.id)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + limit - 1);
 
       if (!error && data && data.length > 0) {
         return res.json(

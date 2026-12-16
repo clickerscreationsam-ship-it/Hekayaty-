@@ -1,6 +1,6 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
-import { supabaseAdmin } from '../lib/supabase';
+import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import { checkUserSubscriptionStatus, isSubscriptionGateActive } from '../services/subscriptionService';
 import crypto from 'crypto';
 
@@ -121,9 +121,30 @@ async function ensureStoreLoaded(force = false) {
   if (isStoreInitialized && !force && now - lastStoreLoadTime < 5000) return;
   try {
     const [seriesRes, seasonsRes, episodesRes] = await Promise.all([
-      supabaseAdmin.from('series_platform').select('*').order('created_at', { ascending: false }),
-      supabaseAdmin.from('series_seasons').select('*').order('number', { ascending: true }),
-      supabaseAdmin.from('series_episodes').select('*').order('episode_number', { ascending: true }),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('series_platform')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('series_seasons')
+          .select('*')
+          .order('number', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('series_episodes')
+          .select('*')
+          .order('episode_number', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ]);
 
     if (!seriesRes.error && Array.isArray(seriesRes.data)) {

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { supabaseAdmin } from './supabase';
+import { fetchAllRows, supabaseAdmin } from './supabase';
 
 export type PublicationStatus = 'draft' | 'in_progress' | 'ready_to_publish' | 'published' | 'archived';
 
@@ -65,11 +65,15 @@ export async function syncPublicationStatuses(force = false): Promise<void> {
   if (!force && now - lastSupabaseSync < 5000) return;
 
   try {
-    const { data, error } = await supabaseAdmin
-      .from('audit_logs')
-      .select('resource_id, metadata, created_at')
-      .eq('resource_type', 'publication_status')
-      .order('created_at', { ascending: true });
+    const { data, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('audit_logs')
+        .select('resource_id, metadata, created_at')
+        .eq('resource_type', 'publication_status')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
 
     if (!error && Array.isArray(data)) {
       for (const row of data) {

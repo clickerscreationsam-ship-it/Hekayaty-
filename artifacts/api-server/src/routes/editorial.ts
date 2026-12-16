@@ -4,7 +4,6 @@ import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
 
 const router: IRouter = Router();
 
-// In-memory cache synced with audit_logs for active submission lifecycle
 interface SubmissionRecord {
   id: string;
   title: string;
@@ -17,59 +16,66 @@ interface SubmissionRecord {
   feedback?: string;
 }
 
-const fallbackSubmissions: SubmissionRecord[] = [];
-
 // ---------------------------------------------------------------------------
 // GET /api/editorial/submissions
-// Readers/Writers see their own; Admins see all
+// Readers/Writers see their own; Admins see all (supports optional ?page=&limit=)
 // ---------------------------------------------------------------------------
 router.get('/editorial/submissions', requireAuth, async (req, res) => {
   try {
     const user = req.user!;
 
-    // Query audit_logs from Supabase for all submissions
-    const { data: logs, error } = await supabaseAdmin
-      .from('audit_logs')
-      .select('*')
-      .eq('entity_type', 'submission')
-      .order('created_at', { ascending: false });
+    // Query audit_logs chronologically using actual columns (resource_type, resource_id, metadata)
+    const { data: logs, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('audit_logs')
+        .select('id, user_id, action, resource_id, metadata, created_at')
+        .eq('resource_type', 'submission')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
 
-    let submissionsMap = new Map<string, SubmissionRecord>();
+    if (error) {
+      return res.status(500).json({ error: error.message || 'خطأ أثناء استرجاع التقديمات' });
+    }
 
-    if (!error && logs && logs.length > 0) {
-      for (const log of logs) {
-        if (log.action === 'submission_created' && log.new_data) {
-          const item = log.new_data as SubmissionRecord;
-          if (!submissionsMap.has(item.id)) {
-            submissionsMap.set(item.id, item);
-          }
-        } else if (log.action === 'submission_status_updated' && log.new_data) {
-          const update = log.new_data as any;
-          if (submissionsMap.has(update.id)) {
-            const existing = submissionsMap.get(update.id)!;
-            existing.status = update.status || existing.status;
-            existing.feedback = update.feedback || existing.feedback;
+    const submissionsMap = new Map<string, SubmissionRecord>();
+
+    for (const log of logs || []) {
+      const payload = (log as any).metadata;
+      if (log.action === 'submission_created' && payload && payload.id) {
+        submissionsMap.set(String(payload.id), payload as SubmissionRecord);
+      } else if (log.action === 'submission_status_updated' && payload) {
+        const subId = String(payload.id || log.resource_id || '');
+        const existing = submissionsMap.get(subId);
+        if (existing) {
+          existing.status = payload.status || existing.status;
+          if (payload.feedback !== undefined) {
+            existing.feedback = payload.feedback;
           }
         }
       }
     }
 
-    // Merge with in-memory store
-    for (const sub of fallbackSubmissions) {
-      if (!submissionsMap.has(sub.id)) {
-        submissionsMap.set(sub.id, sub);
-      }
+    // Newest submissions first
+    const all = Array.from(submissionsMap.values()).reverse();
+    const visible = user.role === 'admin' ? all : all.filter((s) => s.authorId === user.id);
+
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPagination) {
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+      const start = (page - 1) * limit;
+      return res.json({
+        items: visible.slice(start, start + limit),
+        total: visible.length,
+        page,
+        limit,
+        hasMore: start + limit < visible.length,
+      });
     }
 
-    const all = Array.from(submissionsMap.values());
-
-    // RBAC Filtering: If not admin, return only own submissions
-    if (user.role === 'admin') {
-      return res.json(all);
-    } else {
-      const own = all.filter((s) => s.authorId === user.id);
-      return res.json(own);
-    }
+    return res.json(visible);
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'خطأ أثناء استرجاع التقديمات' });
   }
@@ -88,31 +94,28 @@ router.post('/editorial/submissions', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'العنوان، النوع، والملخص هي حقول إلزامية' });
     }
 
-    const submissionId = `sub_${Date.now()}`;
+    const submissionId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const newSubmission: SubmissionRecord = {
       id: submissionId,
-      title: title.trim(),
+      title: String(title).trim(),
       author: user.displayName,
       authorId: user.id,
       type: type === 'story' ? 'story' : 'comic',
       submittedDate: new Date().toISOString().split('T')[0],
       status: 'under_review',
-      synopsis: synopsis.trim(),
+      synopsis: String(synopsis).trim(),
     };
 
-    fallbackSubmissions.unshift(newSubmission);
+    const { error } = await supabaseAdmin.from('audit_logs').insert({
+      user_id: user.id,
+      action: 'submission_created',
+      resource_type: 'submission',
+      resource_id: submissionId,
+      metadata: newSubmission,
+    });
 
-    // Persist to Supabase audit_logs
-    try {
-      await supabaseAdmin.from('audit_logs').insert({
-        user_id: user.id,
-        action: 'submission_created',
-        entity_type: 'submission',
-        entity_id: submissionId,
-        new_data: newSubmission,
-      });
-    } catch {
-      // Non-blocking log persistence
+    if (error) {
+      return res.status(500).json({ error: error.message || 'تعذر حفظ التقديم في قاعدة البيانات' });
     }
 
     return res.status(201).json({
@@ -138,23 +141,31 @@ router.put('/editorial/submissions/:id/status', requireRole('admin'), async (req
       return res.status(400).json({ error: 'الحالة المحددة غير صالحة' });
     }
 
-    const sub = fallbackSubmissions.find((s) => s.id === id);
-    if (sub) {
-      sub.status = status;
-      if (feedback) sub.feedback = feedback;
+    const { data: existingRows, error: lookupErr } = await supabaseAdmin
+      .from('audit_logs')
+      .select('id')
+      .eq('resource_type', 'submission')
+      .eq('resource_id', id)
+      .eq('action', 'submission_created')
+      .limit(1);
+
+    if (lookupErr) {
+      return res.status(500).json({ error: lookupErr.message });
+    }
+    if (!existingRows || existingRows.length === 0) {
+      return res.status(404).json({ error: 'التقديم غير موجود' });
     }
 
-    // Record decision in Supabase
-    try {
-      await supabaseAdmin.from('audit_logs').insert({
-        user_id: req.user!.id,
-        action: 'submission_status_updated',
-        entity_type: 'submission',
-        entity_id: id,
-        new_data: { id, status, feedback, updatedAt: new Date().toISOString() },
-      });
-    } catch {
-      // Non-blocking
+    const { error: insertErr } = await supabaseAdmin.from('audit_logs').insert({
+      user_id: req.user!.id,
+      action: 'submission_status_updated',
+      resource_type: 'submission',
+      resource_id: id,
+      metadata: { id, status, feedback, updatedAt: new Date().toISOString() },
+    });
+
+    if (insertErr) {
+      return res.status(500).json({ error: insertErr.message || 'تعذر تحديث حالة التقديم' });
     }
 
     return res.json({
@@ -176,6 +187,7 @@ router.get('/admin/users', requireRole('admin'), async (_req, res) => {
         .from('profiles')
         .select('id, email, display_name, avatar_url, role, is_active, created_at, last_login_at')
         .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
         .range(from, to)
     );
 
