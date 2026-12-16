@@ -337,7 +337,7 @@ export function GrandCarnivalHero({
       animate={{ opacity: 1, y: 0 }}
       exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -12 }}
       transition={{ duration: 0.7, ease: 'easeOut' }}
-      className="relative w-full min-h-[calc(100vh-5rem)] flex items-center overflow-hidden py-10 sm:py-16 lg:py-20 bg-[#060D1A]"
+      className="relative w-full flex items-center overflow-hidden py-8 sm:py-12 lg:py-14 bg-[#060D1A]"
     >
       {/* 1. Layered Atmospheric Background Poster */}
       <div className="absolute inset-0 z-0">
