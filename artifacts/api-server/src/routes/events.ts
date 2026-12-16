@@ -211,6 +211,138 @@ function applyProfilesToNominees(
   });
 }
 
+function sanitizeNomineePublic(n: any) {
+  if (!n || typeof n !== 'object') return n;
+  return {
+    id: n.id,
+    name: n.name,
+    ...(n.title ? { title: n.title } : {}),
+    description: n.description || '',
+    ...(n.userId ? { userId: n.userId } : {}),
+    ...(n.userDisplayName ? { userDisplayName: n.userDisplayName } : {}),
+    avatarUrl: n.avatarUrl || n.image || null,
+    image: n.image || n.avatarUrl || null,
+  };
+}
+
+function sanitizeWinnerPublic(w: any) {
+  if (!w || typeof w !== 'object') return w;
+  return {
+    id: w.id,
+    name: w.name,
+    userId: w.userId || null,
+    userDisplayName: w.userDisplayName || null,
+    avatarUrl: w.avatarUrl || null,
+    votes: w.votes,
+    percentage: w.percentage,
+  };
+}
+
+// Per-user-per-round mutex to serialize concurrent double-click requests on fallback path
+const voteMutexMap = new Map<string, Promise<any>>();
+async function withVoteMutex<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = voteMutexMap.get(key) || Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((res) => {
+    release = res;
+  });
+  const chained = prev.then(() => gate, () => gate);
+  voteMutexMap.set(key, chained);
+  try {
+    await prev;
+    return await fn();
+  } finally {
+    release();
+    if (voteMutexMap.get(key) === chained) {
+      voteMutexMap.delete(key);
+    }
+  }
+}
+
+function isMissingRelationOrRpcError(err: any): boolean {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === '42P01' ||
+    code === '42883' ||
+    code === 'PGRST205' ||
+    code === 'PGRST202' ||
+    msg.includes('could not find the table') ||
+    msg.includes('could not find the function') ||
+    msg.includes('does not exist')
+  );
+}
+
+/**
+ * Fetches active votes from dedicated public.event_votes (if migrated)
+ * or falls back seamlessly to audit_logs(resource_type='vote').
+ */
+async function fetchVoteRecords(roundId?: string): Promise<any[]> {
+  const evRes = await fetchAllRows((from, to) => {
+    let q = supabaseAdmin
+      .from('event_votes')
+      .select('id, round_id, user_id, option_id, is_vote_change, previous_option_id, voted_at, changed_at, created_at')
+      .order('id', { ascending: true });
+    if (roundId) {
+      q = q.eq('round_id', roundId);
+    }
+    return q.range(from, to);
+  });
+
+  if (!evRes.error) {
+    return (evRes.data || []).map((v: any) => ({
+      id: v.id,
+      user_id: v.user_id,
+      resource_id: v.round_id,
+      created_at: v.changed_at || v.voted_at || v.created_at,
+      metadata: {
+        optionId: v.option_id,
+        roundId: v.round_id,
+        isVoteChange: v.is_vote_change,
+        previousOptionId: v.previous_option_id,
+      },
+    }));
+  }
+
+  if (!isMissingRelationOrRpcError(evRes.error)) {
+    throw new Error(evRes.error.message || 'Failed to fetch votes');
+  }
+
+  // Fallback to audit_logs when event_votes migration has not been applied yet
+  const auditRes = await fetchAllRows((from, to) => {
+    let q = supabaseAdmin
+      .from('audit_logs')
+      .select('id, resource_id, user_id, metadata, created_at')
+      .eq('resource_type', 'vote')
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true });
+    if (roundId) {
+      q = q.eq('resource_id', roundId);
+    }
+    return q.range(from, to);
+  });
+  return auditRes.data || [];
+}
+
+function deduplicateRoundVotes(roundVotes: any[]): any[] {
+  const ordered = [...(roundVotes || [])].sort((a, b) => {
+    const ta = new Date(a.created_at || 0).getTime();
+    const tb = new Date(b.created_at || 0).getTime();
+    if (ta !== tb) return ta - tb;
+    return Number(a.id || 0) - Number(b.id || 0);
+  });
+  const byUser = new Map<string, any>();
+  const anonymousVotes: any[] = [];
+  for (const v of ordered) {
+    if (v.user_id) {
+      byUser.set(String(v.user_id), v);
+    } else {
+      anonymousVotes.push(v);
+    }
+  }
+  return [...byUser.values(), ...anonymousVotes];
+}
+
 function hasDuplicateNomineeUsers(nominees: any[]): boolean {
   const seen = new Set<string>();
   for (const n of nominees) {
@@ -227,8 +359,9 @@ function tallyRoundVotes(roundMeta: any, roundVotes: any[]) {
   const nominees = Array.isArray(roundMeta?.nominees) ? roundMeta.nominees : [];
   const rawTally: Record<string, number> = {};
   const uniqueVoters = new Set<string>();
+  const dedupedVotes = deduplicateRoundVotes(roundVotes);
 
-  roundVotes.forEach((v) => {
+  dedupedVotes.forEach((v) => {
     if (v.user_id) uniqueVoters.add(v.user_id);
     const optId = v.metadata?.optionId ? String(v.metadata.optionId).trim() : '';
     if (optId) {
@@ -287,7 +420,7 @@ function tallyRoundVotes(roundMeta: any, roundVotes: any[]) {
     tally,
     realTally,
     totalVotes: totalEffectiveVotes,
-    realTotalVotes: roundVotes.length,
+    realTotalVotes: dedupedVotes.length,
     uniqueVoters: uniqueVoters.size,
     maxVotes,
     winners,
@@ -383,23 +516,25 @@ async function getEventHydrated(idOrSlug: string) {
   const eventId = event.id;
 
   // Retrieve all related records across PostgREST pages for this event
-  const { data: logs } = await fetchAllRows((from, to) =>
-    supabaseAdmin
-      .from('audit_logs')
-      .select('*')
-      .in('resource_type', [
-        'event',
-        'competition',
-        'voting_round',
-        'vote',
-        'submission',
-        'award',
-        'announcement',
-        'event_registration',
-      ])
-      .order('created_at', { ascending: false })
-      .range(from, to)
-  );
+  const [{ data: logs }, allRoundVotes] = await Promise.all([
+    fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('audit_logs')
+        .select('*')
+        .in('resource_type', [
+          'event',
+          'competition',
+          'voting_round',
+          'submission',
+          'award',
+          'announcement',
+          'event_registration',
+        ])
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    ),
+    fetchVoteRecords(),
+  ]);
 
   const allLogs = logs || [];
 
@@ -443,16 +578,18 @@ async function getEventHydrated(idOrSlug: string) {
   });
   const profileMap = await fetchProfilesMapByIds(linkedUserIds);
 
-  // Filter voting rounds
+  // Filter voting rounds (strictly sanitized for public consumption)
   const votingRounds = rawVotingRoundLogs.map((l) => {
     const roundId = l.resource_id;
-    const roundVotes = allLogs.filter(
-      (v) => v.resource_type === 'vote' && (v.resource_id === roundId || v.metadata?.roundId === roundId)
+    const roundVotes = allRoundVotes.filter(
+      (v) => v.resource_id === roundId || v.metadata?.roundId === roundId
     );
     const hydratedNominees = applyProfilesToNominees(l.metadata?.nominees || [], profileMap);
     const hydratedMeta = { ...l.metadata, nominees: hydratedNominees };
 
     const { tally, totalVotes, uniqueVoters, winners } = tallyRoundVotes(hydratedMeta, roundVotes);
+    const publicNominees = hydratedNominees.map(sanitizeNomineePublic);
+    const publicWinners = finishInfo.finished ? winners.map(sanitizeWinnerPublic) : [];
     const linkedCompName =
       (l.metadata?.competition_id && compNameById.get(l.metadata.competition_id)) ||
       l.metadata?.competition_name ||
@@ -461,13 +598,14 @@ async function getEventHydrated(idOrSlug: string) {
     return {
       id: roundId,
       ...hydratedMeta,
+      nominees: publicNominees,
       competitionName: linkedCompName,
       totalVotes,
       uniqueVoters,
       voteTally: tally,
       eventFinished: finishInfo.finished,
       eventFinishedAt: finishInfo.finishedAt,
-      winners: finishInfo.finished ? winners : [],
+      winners: publicWinners,
       createdAt: l.created_at,
     };
   });
@@ -487,10 +625,20 @@ async function getEventHydrated(idOrSlug: string) {
       )
     : [];
 
-  // Filter submissions
+  // Filter submissions (strip any private contact/admin fields)
   const submissions = allLogs
     .filter((l) => l.resource_type === 'submission' && l.metadata?.eventId === eventId)
-    .map((l) => ({ id: l.resource_id, ...l.metadata, createdAt: l.created_at }));
+    .map((l) => {
+      const {
+        userEmail: _uEmail,
+        email: _email,
+        phone: _phone,
+        adminNotes: _adminNotes,
+        voteAdjustment: _voteAdj,
+        ...safeMeta
+      } = l.metadata || {};
+      return { id: l.resource_id, ...safeMeta, createdAt: l.created_at };
+    });
 
   // Filter announcements
   const announcements = allLogs
@@ -530,10 +678,10 @@ eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
   try {
     const { userId } = req.params;
 
-    const [{ data: profile }, allEvents, { data: metaLogs }, { data: voteLogsData }] = await Promise.all([
+    const [{ data: profile }, allEvents, { data: metaLogs }, voteLogsData] = await Promise.all([
       supabaseAdmin
         .from('profiles')
-        .select('id, display_name, role, avatar_url, bio')
+        .select('id, display_name, role, avatar_url, bio, privacy_settings')
         .eq('id', userId)
         .maybeSingle(),
       resolveAllEventsMap(),
@@ -545,14 +693,33 @@ eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
           .order('created_at', { ascending: false })
           .range(from, to)
       ),
-      fetchAllRows((from, to) =>
-        supabaseAdmin
-          .from('audit_logs')
-          .select('resource_id, user_id, metadata')
-          .eq('resource_type', 'vote')
-          .range(from, to)
-      ),
+      fetchVoteRecords(),
     ]);
+
+    let canExposeProfile = Boolean(profile);
+    if (profile && (profile.role === 'reader' || profile.role === 'admin')) {
+      const { data: overlayRow } = await supabaseAdmin
+        .from('audit_logs')
+        .select('metadata')
+        .eq('resource_type', 'profile_community')
+        .eq('resource_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const overlayMeta = overlayRow?.metadata || {};
+      const explicitOptIn =
+        overlayMeta.explicitReaderOptIn === true ||
+        (overlayMeta.privacySettings && overlayMeta.privacySettings.isPublicProfile === true);
+      canExposeProfile = explicitOptIn;
+    }
+
+    if (profile && !canExposeProfile) {
+      return res.json({
+        user: null,
+        wins: [],
+      });
+    }
 
     const allLogs = metaLogs || [];
     const compNameMap = new Map<string, string>();
@@ -635,7 +802,7 @@ eventsRouter.get('/users/:userId/voting-wins', async (req, res) => {
 // GET /api/events/voting-spotlight — Top 5 ranked nominees for Home showcase
 eventsRouter.get('/voting-spotlight', async (_req, res) => {
   try {
-    const [allEvents, { data: roundLogsData }, { data: voteLogsData }] = await Promise.all([
+    const [allEvents, { data: roundLogsData }, voteLogsData] = await Promise.all([
       resolveAllEventsMap(),
       fetchAllRows((from, to) =>
         supabaseAdmin
@@ -645,13 +812,7 @@ eventsRouter.get('/voting-spotlight', async (_req, res) => {
           .order('created_at', { ascending: false })
           .range(from, to)
       ),
-      fetchAllRows((from, to) =>
-        supabaseAdmin
-          .from('audit_logs')
-          .select('resource_id, user_id, metadata')
-          .eq('resource_type', 'vote')
-          .range(from, to)
-      ),
+      fetchVoteRecords(),
     ]);
 
     const roundLogs = roundLogsData || [];
@@ -828,26 +989,21 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
     // Fetch all votes & live profile details for linked nominees
     const rawNominees = roundLog.metadata?.nominees || [];
     const linkedIds = rawNominees.map((n: any) => n?.userId).filter(Boolean);
-    const [{ data: voteLogs }, profileMap] = await Promise.all([
-      fetchAllRows((from, to) =>
-        supabaseAdmin
-          .from('audit_logs')
-          .select('*')
-          .eq('resource_type', 'vote')
-          .eq('resource_id', roundId)
-          .range(from, to)
-      ),
+    const [roundVotes, profileMap] = await Promise.all([
+      fetchVoteRecords(roundId),
       fetchProfilesMapByIds(linkedIds),
     ]);
 
     const hydratedNominees = applyProfilesToNominees(rawNominees, profileMap);
     const hydratedMeta = { ...roundLog.metadata, nominees: hydratedNominees };
 
-    const roundVotes = voteLogs || [];
     const { tally, totalVotes, uniqueVoters, winners } = tallyRoundVotes(
       hydratedMeta,
       roundVotes
     );
+    const publicNominees = hydratedNominees.map(sanitizeNomineePublic);
+    const publicMeta = { ...hydratedMeta, nominees: publicNominees };
+    const publicWinners = winners.map(sanitizeWinnerPublic);
 
     // Resolve parent event & competition name
     const allEvents = await resolveAllEventsMap();
@@ -873,12 +1029,14 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
 
     const eventFinished = !!parentEvent?.isFinished;
 
+    const dedupedRoundVotes = deduplicateRoundVotes(roundVotes);
+
     // Check if the current requesting user has already voted
     let userHasVoted = false;
     let userVotedOption: string | null = null;
     const reqUserId = req.user?.id;
     if (reqUserId) {
-      const userVote = roundVotes.find((v) => v.user_id === reqUserId);
+      const userVote = dedupedRoundVotes.find((v) => v.user_id === reqUserId);
       if (userVote) {
         userHasVoted = true;
         userVotedOption = userVote.metadata?.optionId || null;
@@ -890,7 +1048,7 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
           const token = authHeader.replace('Bearer ', '');
           const { data: userData } = await supabaseAdmin.auth.getUser(token);
           if (userData?.user) {
-            const userVote = roundVotes.find((v) => v.user_id === userData.user.id);
+            const userVote = dedupedRoundVotes.find((v) => v.user_id === userData.user.id);
             if (userVote) {
               userHasVoted = true;
               userVotedOption = userVote.metadata?.optionId || null;
@@ -902,14 +1060,14 @@ eventsRouter.get('/voting-rounds/:roundId', async (req, res) => {
 
     const roundData = {
       id: roundLog.resource_id,
-      ...hydratedMeta,
-      metadata: hydratedMeta,
+      ...publicMeta,
+      metadata: publicMeta,
       eventTitle: parentEvent?.title_ar || null,
       eventSlug: parentEvent?.slug || parentEvent?.id || evId || null,
       eventFinished,
       eventFinishedAt: parentEvent?.finishedAt || null,
       competitionName,
-      winners: eventFinished ? winners : [],
+      winners: eventFinished ? publicWinners : [],
       totalVotes,
       uniqueVoters,
       voteTally: tally,
@@ -1072,78 +1230,123 @@ async function castVoteHandler(req: any, res: any) {
       }
     }
 
-    // 1. Check if user already voted in this round
-    const { data: existingVotes, error: voteErr } = await supabaseAdmin
-      .from('audit_logs')
-      .select('id, metadata, created_at')
-      .eq('user_id', userId)
-      .eq('action', 'cast_vote')
-      .eq('resource_id', roundId)
-      .order('created_at', { ascending: false })
-      .limit(1);
+    // Serialize concurrent vote requests for the same (roundId, userId)
+    return await withVoteMutex(`${roundId}:${userId}`, async () => {
+      // 1. Primary path: atomic PostgreSQL RPC on public.event_votes (UNIQUE(round_id, user_id))
+      const { data: rpcResult, error: rpcErr } = await supabaseAdmin.rpc('cast_event_vote', {
+        p_round_id: roundId,
+        p_user_id: userId,
+        p_option_id: optionId,
+        p_ip_hint: req.ip || 'secure-client',
+      });
 
-    if (voteErr) {
-      console.error('Vote lookup error:', voteErr);
-    }
+      if (!rpcErr && rpcResult) {
+        if (rpcResult.status === 'same_option') {
+          return res.status(409).json({
+            alreadyVoted: true,
+            sameOption: true,
+            currentVote: rpcResult.current_option_id,
+            message: 'أنت بالفعل صوّتَّ لهذا المرشح في هذه الجولة. اختارك لم يتغير 🗳️',
+          });
+        }
 
-    const previousVote = existingVotes && existingVotes.length > 0 ? existingVotes[0] : null;
+        if (rpcResult.status === 'changed') {
+          void logEventAction(userId, 'cast_vote_audit', 'vote_event', roundId, {
+            optionId,
+            roundId,
+            previousOptionId: rpcResult.previous_option_id,
+            isVoteChange: true,
+            changedAt: new Date().toISOString(),
+          });
+          return res.json({
+            success: true,
+            isVoteChange: true,
+            previousVote: rpcResult.previous_option_id,
+            newVote: optionId,
+            message: 'تم تعديل صوتك بنجاح! اختيارك الجديد قد سُجِّل رسمياً.',
+          });
+        }
 
-    if (previousVote) {
-      const previousOptionId = previousVote.metadata?.optionId;
-
-      // Case A: Voting for the exact same option again — politely block
-      if (previousOptionId === optionId) {
-        return res.status(409).json({
-          alreadyVoted: true,
-          sameOption: true,
-          currentVote: previousOptionId,
-          message: 'أنت بالفعل صوّتَّ لهذا المرشح في هذه الجولة. اختارك لم يتغير 🗳️',
+        void logEventAction(userId, 'cast_vote_audit', 'vote_event', roundId, {
+          optionId,
+          roundId,
+          isVoteChange: false,
+          votedAt: new Date().toISOString(),
+        });
+        return res.json({
+          success: true,
+          isVoteChange: false,
+          newVote: optionId,
+          message: 'تم تسجيل وتوثيق صوتك بنجاح في صندوق الاقتراع الرسمي! 🎉',
         });
       }
 
-      // Case B: Changing vote to a different option — update atomically
-      // Delete the old vote entry first
-      await supabaseAdmin
-        .from('audit_logs')
-        .delete()
-        .eq('id', previousVote.id);
+      if (rpcErr && !isMissingRelationOrRpcError(rpcErr)) {
+        throw new Error(rpcErr.message || 'تعذر تسجيل الصوت');
+      }
 
-      // Insert new vote with change metadata
+      // 2. Transition fallback (before SQL migration 000009 creates event_votes):
+      //    Never delete historical audit rows; check latest vote under mutex and insert new vote change record.
+      const { data: existingVotes, error: voteErr } = await supabaseAdmin
+        .from('audit_logs')
+        .select('id, metadata, created_at')
+        .eq('user_id', userId)
+        .eq('resource_type', 'vote')
+        .eq('resource_id', roundId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1);
+
+      if (voteErr) {
+        console.error('Vote lookup error:', voteErr);
+      }
+
+      const previousVote = existingVotes && existingVotes.length > 0 ? existingVotes[0] : null;
+
+      if (previousVote) {
+        const previousOptionId = previousVote.metadata?.optionId;
+        if (previousOptionId === optionId) {
+          return res.status(409).json({
+            alreadyVoted: true,
+            sameOption: true,
+            currentVote: previousOptionId,
+            message: 'أنت بالفعل صوّتَّ لهذا المرشح في هذه الجولة. اختارك لم يتغير 🗳️',
+          });
+        }
+
+        await logEventAction(userId, 'cast_vote', 'vote', roundId, {
+          optionId,
+          roundId,
+          previousOptionId,
+          isVoteChange: true,
+          ipHint: req.ip || 'secure-client',
+          votedAt: new Date().toISOString(),
+          changedAt: new Date().toISOString(),
+        });
+
+        return res.json({
+          success: true,
+          isVoteChange: true,
+          previousVote: previousOptionId,
+          newVote: optionId,
+          message: 'تم تعديل صوتك بنجاح! اختيارك الجديد قد سُجِّل رسمياً.',
+        });
+      }
+
       await logEventAction(userId, 'cast_vote', 'vote', roundId, {
         optionId,
         roundId,
-        previousOptionId,
-        isVoteChange: true,
-        userEmail: req.user.email,
+        isVoteChange: false,
         ipHint: req.ip || 'secure-client',
         votedAt: new Date().toISOString(),
-        changedAt: new Date().toISOString(),
       });
 
       return res.json({
         success: true,
-        isVoteChange: true,
-        previousVote: previousOptionId,
+        isVoteChange: false,
         newVote: optionId,
-        message: 'تم تعديل صوتك بنجاح! اختيارك الجديد قد سُجِّل رسمياً.',
+        message: 'تم تسجيل وتوثيق صوتك بنجاح في صندوق الاقتراع الرسمي! 🎉',
       });
-    }
-
-    // Case C: First-time vote — record it
-    await logEventAction(userId, 'cast_vote', 'vote', roundId, {
-      optionId,
-      roundId,
-      isVoteChange: false,
-      userEmail: req.user.email,
-      ipHint: req.ip || 'secure-client',
-      votedAt: new Date().toISOString(),
-    });
-
-    return res.json({
-      success: true,
-      isVoteChange: false,
-      newVote: optionId,
-      message: 'تم تسجيل وتوثيق صوتك بنجاح في صندوق الاقتراع الرسمي! 🎉',
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -1165,7 +1368,7 @@ adminEventsRouter.use(requireRole('admin'));
 // GET /api/admin/events/activities — Get all voting rounds, competitions, and awards
 adminEventsRouter.get('/activities', async (req: any, res) => {
   try {
-    const [{ data: logs, error }, { data: voteLogs }] = await Promise.all([
+    const [{ data: logs, error }, voteLogs] = await Promise.all([
       fetchAllRows((from, to) =>
         supabaseAdmin
           .from('audit_logs')
@@ -1174,13 +1377,7 @@ adminEventsRouter.get('/activities', async (req: any, res) => {
           .order('created_at', { ascending: false })
           .range(from, to)
       ),
-      fetchAllRows((from, to) =>
-        supabaseAdmin
-          .from('audit_logs')
-          .select('resource_id, user_id, metadata')
-          .eq('resource_type', 'vote')
-          .range(from, to)
-      ),
+      fetchVoteRecords(),
     ]);
 
     if (error) throw error;

@@ -129,19 +129,44 @@ function sanitizeSocialLinks(input: any): SocialLinks {
   return out;
 }
 
-function mergePrivacy(raw: any, role: AccountRole = 'reader'): PrivacySettings {
-  const defaultPublic = role === 'writer' || role === 'publishing_house';
-  if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_PRIVACY_SETTINGS, isPublicProfile: defaultPublic };
+function mergePrivacy(
+  raw: any,
+  role: AccountRole = 'reader',
+  explicitOverlayPrivacy?: Partial<PrivacySettings> | null
+): PrivacySettings {
+  const isCreatorRole = role === 'writer' || role === 'publishing_house';
+  const merged = raw && typeof raw === 'object' ? raw : {};
+
+  // Readers & admins require explicit opt-in (overlay or explicitReaderOptIn flag);
+  // existing reader rows that only received the legacy SQL column default { isPublicProfile: true }
+  // remain private by default until the user explicitly opts in.
+  let isPublicProfile: boolean;
+  if (isCreatorRole) {
+    if (explicitOverlayPrivacy?.isPublicProfile !== undefined) {
+      isPublicProfile = explicitOverlayPrivacy.isPublicProfile !== false;
+    } else if (merged.isPublicProfile !== undefined) {
+      isPublicProfile = merged.isPublicProfile !== false;
+    } else {
+      isPublicProfile = true;
+    }
+  } else {
+    if (explicitOverlayPrivacy?.isPublicProfile !== undefined) {
+      isPublicProfile = explicitOverlayPrivacy.isPublicProfile === true;
+    } else if (merged.explicitReaderOptIn === true) {
+      isPublicProfile = merged.isPublicProfile === true;
+    } else {
+      isPublicProfile = false;
+    }
   }
+
   return {
-    isPublicProfile: raw.isPublicProfile !== undefined ? raw.isPublicProfile !== false : defaultPublic,
-    showBio: raw.showBio !== false,
-    showSocialLinks: raw.showSocialLinks !== false,
-    showReadingLists: raw.showReadingLists !== false,
-    showCollections: raw.showCollections !== false,
-    showFavoriteGenres: raw.showFavoriteGenres !== false,
-    showFollowers: raw.showFollowers !== false,
+    isPublicProfile,
+    showBio: merged.showBio !== false,
+    showSocialLinks: merged.showSocialLinks !== false,
+    showReadingLists: merged.showReadingLists !== false,
+    showCollections: merged.showCollections !== false,
+    showFavoriteGenres: merged.showFavoriteGenres !== false,
+    showFollowers: merged.showFollowers !== false,
   };
 }
 
@@ -431,10 +456,14 @@ class CommunityService {
       ...(raw.publishing_info || {}),
       ...(overlay?.publishingInfo || {}),
     };
-    const privacySettings = mergePrivacy({
-      ...(raw.privacy_settings || {}),
-      ...(overlay?.privacySettings || {}),
-    }, role);
+    const privacySettings = mergePrivacy(
+      {
+        ...(raw.privacy_settings || {}),
+        ...(overlay?.privacySettings || {}),
+      },
+      role,
+      overlay?.privacySettings
+    );
 
     const isFeatured = overlay?.isFeatured !== undefined ? !!overlay.isFeatured : !!raw.is_featured;
     const isApproved = overlay?.isApproved !== undefined ? !!overlay.isApproved : raw.is_approved !== false;
@@ -841,7 +870,7 @@ class CommunityService {
     const [{ data: target, error: targetErr }, overlays] = await Promise.all([
       supabaseAdmin
         .from('profiles')
-        .select('id, role, is_active')
+        .select('*')
         .eq('id', targetUserId)
         .maybeSingle(),
       this.fetchOverlays(),
@@ -854,7 +883,17 @@ class CommunityService {
     }
 
     const overlay = overlays.get(targetUserId);
-    if (!target.is_active || overlay?.isApproved === false || overlay?.privacySettings?.isPublicProfile === false) {
+    const targetPrivacy = mergePrivacy(
+      {
+        ...(target.privacy_settings || {}),
+        ...(overlay?.privacySettings || {}),
+      },
+      target.role || 'reader',
+      overlay?.privacySettings
+    );
+    const targetApproved = overlay?.isApproved !== undefined ? overlay.isApproved : target.is_approved !== false;
+
+    if (!target.is_active || !targetApproved || !targetPrivacy.isPublicProfile) {
       const err: any = new Error('هذا الحساب غير متاح للمتابعة');
       err.statusCode = 403;
       throw err;
@@ -981,6 +1020,14 @@ class CommunityService {
       this.fetchOverlays(),
     ]);
 
+    const currentUserRow = rawProfiles.find((r) => String(r.id) === userId);
+    if (!currentUserRow) {
+      const err: any = new Error('الملف الشخصي غير موجود');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const actualRole: AccountRole = currentUserRow.role || 'reader';
     const existingOverlay = overlays.get(userId) || {};
     const overlayUpdates: CommunityOverlay = {};
     const profileDirectUpdates: Record<string, any> = {
@@ -1058,12 +1105,23 @@ class CommunityService {
     }
 
     if (body.privacySettings !== undefined && typeof body.privacySettings === 'object') {
-      const mergedPrivacy = mergePrivacy({
+      const explicitPrivacyPatch: Partial<PrivacySettings> = {
         ...(existingOverlay.privacySettings || {}),
         ...body.privacySettings,
-      });
+      };
+      const mergedPrivacy = mergePrivacy(
+        {
+          ...(currentUserRow.privacy_settings || {}),
+          ...explicitPrivacyPatch,
+        },
+        actualRole,
+        explicitPrivacyPatch
+      );
       overlayUpdates.privacySettings = mergedPrivacy;
-      profileDirectUpdates.privacy_settings = mergedPrivacy;
+      profileDirectUpdates.privacy_settings =
+        actualRole === 'reader' || actualRole === 'admin'
+          ? { ...mergedPrivacy, explicitReaderOptIn: mergedPrivacy.isPublicProfile }
+          : mergedPrivacy;
     }
 
     // Best-effort direct column update when migration columns exist
