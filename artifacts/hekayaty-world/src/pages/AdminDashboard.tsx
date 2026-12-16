@@ -48,6 +48,7 @@ import { MysteryMgmtPanel } from '@/components/admin/MysteryMgmtPanel';
 import { SeriesPlatformMgmtPanel } from '@/components/admin/SeriesPlatformMgmtPanel';
 import { SubscriptionsMgmtPanel } from '@/components/admin/SubscriptionsMgmtPanel';
 import { EngagementAnalyticsPanel } from '@/components/admin/EngagementAnalyticsPanel';
+import { HeroEventAdminPanel } from '@/components/admin/HeroEventAdminPanel';
 import { EditPublicationModal } from '@/components/admin/EditPublicationModal';
 
 type AdminTab =
@@ -121,7 +122,7 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
     awards: [],
   });
   const [loading, setLoading] = React.useState(true);
-  const [eventSubTab, setEventSubTab] = React.useState<'events' | 'voting' | 'competitions' | 'awards'>('events');
+  const [eventSubTab, setEventSubTab] = React.useState<'events' | 'hero' | 'voting' | 'competitions' | 'awards'>('events');
 
   // Modals state
   const [showCreateEvent, setShowCreateEvent] = React.useState(false);
@@ -761,6 +762,18 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
       {/* Sub Tabs Bar */}
       <div className="flex items-center gap-2 border-b border-zinc-800 pb-3 overflow-x-auto">
         <button
+          onClick={() => setEventSubTab('hero')}
+          className={`px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
+            eventSubTab === 'hero'
+              ? 'bg-gradient-to-r from-[#C5A15B] to-[#E1C58B] text-black shadow-md'
+              : 'text-[#E1C58B] bg-[#3D0D1B]/30 border border-[#C5A15B]/30 hover:bg-[#3D0D1B]/60'
+          }`}
+        >
+          <span>✨</span>
+          <span>حدث الواجهة الكبيرة (Grand Hero)</span>
+        </button>
+
+        <button
           onClick={() => setEventSubTab('events')}
           className={`px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
             eventSubTab === 'events'
@@ -814,6 +827,11 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
         <div className="flex justify-center py-10">
           <div className="w-8 h-8 rounded-full border-4 border-[#C5A15B]/30 border-t-[#C5A15B] animate-spin" />
         </div>
+      )}
+
+      {/* ── TAB 0: GRAND HERO EVENT STUDIO ── */}
+      {!loading && eventSubTab === 'hero' && (
+        <HeroEventAdminPanel events={events} toast={toast} />
       )}
 
       {/* ── TAB 1: EVENTS LIST ── */}

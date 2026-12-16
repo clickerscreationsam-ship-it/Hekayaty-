@@ -2,6 +2,12 @@ import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { chunkArray, fetchAllRows, supabaseAdmin } from '../lib/supabase';
 import { buildFallbackUsername, profilePathForRole } from '../services/communityService';
+import {
+  computeHeroEventPhase,
+  selectAuthoritativeHeroEvent,
+  validateAndNormalizeHeroInput,
+  type HeroEventRecord,
+} from '../lib/heroEvent';
 import crypto from 'crypto';
 
 export const eventsRouter: IRouter = Router();
@@ -1169,6 +1175,182 @@ eventsRouter.get('/', async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// HOMEPAGE GRAND CARNIVAL HERO EVENT PERSISTENCE (Supabase DB + audit_logs fallback)
+// ---------------------------------------------------------------------------
+async function loadHeroEventRecords(): Promise<{
+  usingDedicatedTable: boolean;
+  records: HeroEventRecord[];
+}> {
+  const { data, error } = await fetchAllRows((from, to) =>
+    supabaseAdmin
+      .from('homepage_hero_events')
+      .select('*')
+      .order('updated_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to)
+  );
+
+  if (!error) {
+    return {
+      usingDedicatedTable: true,
+      records: (data || []).map((row: any) => ({
+        id: String(row.id),
+        enabled: Boolean(row.enabled),
+        publish_status: row.publish_status === 'published' ? 'published' : 'draft',
+        title_ar: row.title_ar,
+        title_en: row.title_en || null,
+        announcement_badge: row.announcement_badge || null,
+        description_ar: row.description_ar || null,
+        theme_preset: row.theme_preset || 'carnival',
+        poster_url: row.poster_url || null,
+        mobile_poster_url: row.mobile_poster_url || null,
+        start_at: row.start_at,
+        end_at: row.end_at,
+        cta_label: row.cta_label || 'اكتشف الفعالية',
+        destination_url: row.destination_url || '/events',
+        linked_event_id: row.linked_event_id || null,
+        updated_at: row.updated_at || row.created_at,
+        updated_by: row.updated_by || null,
+      })),
+    };
+  }
+
+  if (!isMissingRelationOrRpcError(error)) {
+    throw new Error(error.message || 'تعذر قراءة إعلانات الواجهة الرئيسية');
+  }
+
+  // Persistent audit_logs fallback when migration 000011 has not yet executed
+  const { data: logs, error: auditErr } = await fetchAllRows((from, to) =>
+    supabaseAdmin
+      .from('audit_logs')
+      .select('id, action, resource_id, metadata, created_at')
+      .eq('resource_type', 'homepage_hero_event')
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+
+  if (auditErr) {
+    throw new Error(auditErr.message || 'تعذر قراءة سجل إعلانات الواجهة الرئيسية');
+  }
+
+  const map = new Map<string, HeroEventRecord>();
+  for (const log of logs || []) {
+    const id = String(log.resource_id || '');
+    if (!id) continue;
+    if (log.action === 'delete_hero_event') {
+      map.delete(id);
+    } else if (log.metadata && typeof log.metadata === 'object') {
+      map.set(id, {
+        ...(log.metadata as HeroEventRecord),
+        id,
+      });
+    }
+  }
+
+  const records = Array.from(map.values()).sort((a, b) => {
+    const ta = Date.parse(b.updated_at || '') || 0;
+    const tb = Date.parse(a.updated_at || '') || 0;
+    return ta !== tb ? ta - tb : b.id.localeCompare(a.id);
+  });
+
+  return { usingDedicatedTable: false, records };
+}
+
+async function persistHeroEventRecord(
+  record: HeroEventRecord,
+  userId: string
+): Promise<HeroEventRecord> {
+  const { usingDedicatedTable, records } = await loadHeroEventRecords();
+  const deactivateOthers = record.enabled && record.publish_status === 'published';
+
+  if (usingDedicatedTable) {
+    if (deactivateOthers) {
+      await supabaseAdmin
+        .from('homepage_hero_events')
+        .update({ enabled: false, updated_at: new Date().toISOString() })
+        .neq('id', record.id)
+        .eq('enabled', true);
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('homepage_hero_events')
+      .upsert(
+        {
+          id: record.id,
+          enabled: record.enabled,
+          publish_status: record.publish_status,
+          title_ar: record.title_ar,
+          title_en: record.title_en || null,
+          announcement_badge: record.announcement_badge || null,
+          description_ar: record.description_ar || null,
+          theme_preset: record.theme_preset,
+          poster_url: record.poster_url || null,
+          mobile_poster_url: record.mobile_poster_url || null,
+          start_at: record.start_at,
+          end_at: record.end_at,
+          cta_label: record.cta_label,
+          destination_url: record.destination_url,
+          linked_event_id: record.linked_event_id || null,
+          updated_by: userId,
+          updated_at: record.updated_at,
+        },
+        { onConflict: 'id' }
+      )
+      .select()
+      .single();
+
+    if (error) {
+      throw new Error(error.message || 'تعذر حفظ حدث الواجهة الرئيسية');
+    }
+
+    await logEventAction(userId, 'hero_event_saved', 'homepage_hero_audit', record.id, record);
+    return (data as HeroEventRecord) || record;
+  }
+
+  // Fallback audit_logs persistence
+  if (deactivateOthers) {
+    const activeOthers = records.filter((r) => r.id !== record.id && r.enabled);
+    for (const other of activeOthers) {
+      await supabaseAdmin.from('audit_logs').insert({
+        user_id: userId,
+        action: 'save_hero_event',
+        resource_type: 'homepage_hero_event',
+        resource_id: other.id,
+        metadata: { ...other, enabled: false, updated_at: new Date().toISOString(), updated_by: userId },
+      });
+    }
+  }
+
+  const fullRecord: HeroEventRecord = { ...record, updated_by: userId };
+  const { error: insErr } = await supabaseAdmin.from('audit_logs').insert({
+    user_id: userId,
+    action: 'save_hero_event',
+    resource_type: 'homepage_hero_event',
+    resource_id: fullRecord.id,
+    metadata: fullRecord,
+  });
+
+  if (insErr) {
+    throw new Error(insErr.message || 'تعذر حفظ حدث الواجهة الرئيسية');
+  }
+
+  return fullRecord;
+}
+
+// GET /api/events/hero-active — Authoritative homepage Hero event state (no-store)
+eventsRouter.get('/hero-active', async (_req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const { records } = await loadHeroEventRecords();
+    const result = selectAuthoritativeHeroEvent(records, Date.now());
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر تحميل حدث الواجهة الرئيسية' });
+  }
+});
+
 // GET /api/events/:slug — Detailed hydrated view of an event or carnival
 eventsRouter.get('/:slug', async (req, res) => {
   try {
@@ -1513,6 +1695,144 @@ adminEventsRouter.get('/activities', async (req: any, res) => {
     return res.json({ votingRounds, competitions, awards });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// ADMIN HOMEPAGE HERO EVENT STUDIO (CRUD + Activation + Server Phase)
+// ---------------------------------------------------------------------------
+adminEventsRouter.get('/hero', async (_req, res) => {
+  try {
+    const nowMs = Date.now();
+    const { records } = await loadHeroEventRecords();
+    const active = selectAuthoritativeHeroEvent(records, nowMs);
+    const items = records.map((r) => ({
+      ...r,
+      serverPhase: computeHeroEventPhase(r, nowMs),
+    }));
+    return res.json({
+      serverNow: new Date(nowMs).toISOString(),
+      activeId: active.event?.id || null,
+      activePhase: active.phase,
+      items,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر تحميل إعدادات حدث الواجهة' });
+  }
+});
+
+adminEventsRouter.post('/hero', async (req: any, res) => {
+  try {
+    const parsed = validateAndNormalizeHeroInput(req.body);
+    if (!parsed.valid || !parsed.normalized) {
+      return res.status(400).json({ error: parsed.error || 'بيانات غير صالحة' });
+    }
+    const saved = await persistHeroEventRecord(
+      { ...parsed.normalized, updated_by: req.user.id },
+      req.user.id
+    );
+    return res.status(201).json({
+      success: true,
+      item: { ...saved, serverPhase: computeHeroEventPhase(saved, Date.now()) },
+      message:
+        saved.publish_status === 'published' && saved.enabled
+          ? 'تم نشر الحدث وتفعيله في الواجهة الرئيسية بنجاح!'
+          : 'تم حفظ إعلان الواجهة الرئيسية كمسودة بنجاح.',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر حفظ إعلان الواجهة' });
+  }
+});
+
+adminEventsRouter.put('/hero/:id', async (req: any, res) => {
+  try {
+    const parsed = validateAndNormalizeHeroInput(req.body, req.params.id);
+    if (!parsed.valid || !parsed.normalized) {
+      return res.status(400).json({ error: parsed.error || 'بيانات غير صالحة' });
+    }
+    const saved = await persistHeroEventRecord(
+      { ...parsed.normalized, updated_by: req.user.id },
+      req.user.id
+    );
+    return res.json({
+      success: true,
+      item: { ...saved, serverPhase: computeHeroEventPhase(saved, Date.now()) },
+      message: 'تم تحديث إعدادات حدث الواجهة الرئيسية بنجاح.',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر تحديث إعلان الواجهة' });
+  }
+});
+
+adminEventsRouter.patch('/hero/:id/activate', async (req: any, res) => {
+  try {
+    const { records } = await loadHeroEventRecords();
+    const target = records.find((r) => r.id === req.params.id);
+    if (!target) {
+      return res.status(404).json({ error: 'الإعلان المطلوب غير موجود.' });
+    }
+
+    const enableFlag = req.body?.enabled !== undefined ? Boolean(req.body.enabled) : true;
+    const publishFlag =
+      req.body?.publish_status === 'draft' || req.body?.publish_status === 'published'
+        ? req.body.publish_status
+        : enableFlag
+        ? 'published'
+        : target.publish_status;
+
+    const updated = await persistHeroEventRecord(
+      {
+        ...target,
+        enabled: enableFlag,
+        publish_status: publishFlag,
+        updated_at: new Date().toISOString(),
+        updated_by: req.user.id,
+      },
+      req.user.id
+    );
+
+    return res.json({
+      success: true,
+      item: { ...updated, serverPhase: computeHeroEventPhase(updated, Date.now()) },
+      message: enableFlag ? 'تم تفعيل الإعلان في الواجهة الرئيسية.' : 'تم إيقاف عرض الإعلان في الواجهة.',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر تغيير حالة الإعلان' });
+  }
+});
+
+adminEventsRouter.delete('/hero/:id', async (req: any, res) => {
+  try {
+    const heroId = String(req.params.id || '').trim();
+    if (!heroId) {
+      return res.status(400).json({ error: 'معرّف الإعلان مطلوب.' });
+    }
+
+    const { usingDedicatedTable } = await loadHeroEventRecords();
+    if (usingDedicatedTable) {
+      const { error } = await supabaseAdmin.from('homepage_hero_events').delete().eq('id', heroId);
+      if (error) {
+        return res.status(500).json({ error: error.message });
+      }
+      await logEventAction(req.user.id, 'delete_hero_event', 'homepage_hero_audit', heroId, {
+        deletedAt: new Date().toISOString(),
+      });
+    } else {
+      const { error } = await supabaseAdmin.from('audit_logs').insert({
+        user_id: req.user.id,
+        action: 'delete_hero_event',
+        resource_type: 'homepage_hero_event',
+        resource_id: heroId,
+        metadata: { deletedAt: new Date().toISOString() },
+      });
+      if (error) {
+        return res.status(500).json({ error: error.message });
+      }
+    }
+
+    return res.json({ success: true, message: 'تم حذف إعلان الواجهة الرئيسية بنجاح.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر حذف إعلان الواجهة' });
   }
 });
 

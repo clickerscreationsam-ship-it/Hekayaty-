@@ -645,7 +645,48 @@ export const api = {
     return safeFetch<any>(`${BASE_URL}/events/awards/verify/${certId}`, {}, null);
   },
 
+  async getActiveHeroEvent(): Promise<{
+    active: boolean;
+    phase: 'none' | 'scheduled' | 'live' | 'expired';
+    serverNow: string;
+    msUntilStart: number;
+    msUntilEnd: number;
+    event: any | null;
+  }> {
+    return safeFetch(
+      `${BASE_URL}/events/hero-active`,
+      { cache: 'no-store' },
+      { active: false, phase: 'none', serverNow: new Date().toISOString(), msUntilStart: 0, msUntilEnd: 0, event: null }
+    );
+  },
+
   // ── Admin Events ────────────────────────────────────────────────────────────
+  async adminGetHeroEvents(): Promise<{ serverNow: string; activeId: string | null; activePhase: string; items: any[] }> {
+    return safeFetch(`${BASE_URL}/admin/events/hero`);
+  },
+  async adminCreateHeroEvent(data: any): Promise<any> {
+    return safeFetch(`${BASE_URL}/admin/events/hero`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+  async adminUpdateHeroEvent(heroId: string, data: any): Promise<any> {
+    return safeFetch(`${BASE_URL}/admin/events/hero/${encodeURIComponent(heroId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+  async adminToggleHeroEvent(heroId: string, payload: { enabled: boolean; publish_status?: 'draft' | 'published' }): Promise<any> {
+    return safeFetch(`${BASE_URL}/admin/events/hero/${encodeURIComponent(heroId)}/activate`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+  async adminDeleteHeroEvent(heroId: string): Promise<any> {
+    return safeFetch(`${BASE_URL}/admin/events/hero/${encodeURIComponent(heroId)}`, {
+      method: 'DELETE',
+    });
+  },
   async adminCreateEvent(data: any): Promise<any> {
     return safeFetch<any>(`${BASE_URL}/admin/events`, { method: 'POST', body: JSON.stringify(data) });
   },

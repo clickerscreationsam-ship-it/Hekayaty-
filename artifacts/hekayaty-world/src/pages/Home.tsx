@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { motion, useScroll, useTransform } from 'framer-motion';
+import React, { useState, useEffect, useCallback } from 'react';
+import { motion, useScroll, useTransform, AnimatePresence } from 'framer-motion';
 import { Link } from 'wouter';
 import { SEOHead } from '@/components/common/SEOHead';
 import { CinematicEventBanner } from '@/components/common/CinematicEventBanner';
+import { GrandCarnivalHero } from '@/components/common/GrandCarnivalHero';
 import { DailyMysterySection } from '@/components/common/DailyMysterySection';
 import { HekayatySeriesSection } from '@/components/common/HekayatySeriesSection';
 import { HomeVotingTopWritersSection } from '@/components/common/HomeVotingTopWritersSection';
@@ -53,14 +54,51 @@ export default function Home() {
   const { data: timelineEvents = [] } = useTimeline();
   const { data: cardGameCards = [] } = useCards();
 
-  // Events & Carnivals for Cinematic Banner
+  // Events & Carnivals + Authoritative Grand Carnival Hero Event
   const [activeEvents, setActiveEvents] = useState<any[]>([]);
+  const [heroEventState, setHeroEventState] = useState<{
+    active: boolean;
+    phase: 'none' | 'scheduled' | 'live' | 'expired';
+    serverNow: string;
+    event: any | null;
+  }>({
+    active: false,
+    phase: 'none',
+    serverNow: new Date().toISOString(),
+    event: null,
+  });
+
+  const syncHeroEvent = useCallback(() => {
+    api
+      .getActiveHeroEvent()
+      .then((res) => {
+        if (res && typeof res.active === 'boolean') {
+          setHeroEventState({
+            active: res.active,
+            phase: res.phase,
+            serverNow: res.serverNow || new Date().toISOString(),
+            event: res.event || null,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
+    syncHeroEvent();
     api.getEvents({ status: 'active' }).then((data) => {
       setActiveEvents(Array.isArray(data) ? data : []);
     }).catch(() => {});
-  }, []);
+
+    // Periodically re-sync with authoritative server time (handles live admin toggles/replacements)
+    const syncTimer = setInterval(syncHeroEvent, 60_000);
+    const onFocus = () => syncHeroEvent();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(syncTimer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [syncHeroEvent]);
 
   const { scrollY } = useScroll();
   const heroY = useTransform(scrollY, [0, 800], [0, 160]);
@@ -84,80 +122,102 @@ export default function Home() {
         canonicalUrl="https://hekayaty.com/"
         ogType="website"
       />
-      {/* 1. CINEMATIC HERO SECTION */}
-      <section className="relative min-h-[calc(100vh-5rem)] flex items-center justify-center overflow-hidden py-12 sm:py-24">
-        <motion.div
-          className="absolute inset-0 z-0 bg-midnight-navy"
-          style={{ y: heroY, opacity: heroOpacity }}
-        >
-          <img
-            src={magicLibraryBg}
-            alt="مملكة الكتب السحرية فوق السحاب"
-            className="w-full h-full object-contain sm:object-cover object-top"
-          />
-          {/* Subtle bottom gradient to blend seamlessly into the content */}
-          <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent sm:hidden" />
-        </motion.div>
-
-        <div className="relative z-10 max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-8">
-          <motion.div
-            initial={{ opacity: 0, y: 25 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/30 text-[#E1C58B] text-xs font-semibold shadow-2xl"
+      {/* 1. CINEMATIC HERO SECTION (Normal Hero or Authoritative Grand Carnival Event) */}
+      <AnimatePresence mode="wait">
+        {heroEventState.active && heroEventState.event ? (
+          <section key={`hero-event-wrap-${heroEventState.event.id}`} className="relative">
+            <GrandCarnivalHero
+              event={heroEventState.event}
+              serverNow={heroEventState.serverNow}
+              onExpired={() => {
+                setHeroEventState((prev) => ({ ...prev, active: false, phase: 'expired', event: null }));
+                syncHeroEvent();
+              }}
+            />
+          </section>
+        ) : (
+          <motion.section
+            key="normal-homepage-hero"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.5 }}
+            className="relative min-h-[calc(100vh-5rem)] flex items-center justify-center overflow-hidden py-12 sm:py-24"
           >
-            <Sparkles className="w-4 h-4 text-[#C5A15B]" />
-            <span>كل قصة بوابة، وكل بطل حكاية، وكل عالم بداية لشيء أعظم.</span>
-          </motion.div>
-
-          <motion.h1
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.1 }}
-            className="text-4xl sm:text-6xl lg:text-7xl font-bold text-white tracking-tight leading-[1.15] drop-shadow-[0_4px_24px_rgba(0,0,0,1)]"
-          >
-            هنا تبدأ الحكايات…{' '}
-            <span className="text-[#E1C58B] [text-shadow:_0_4px_24px_rgba(0,0,0,1),_0_0_12px_rgba(0,0,0,0.95)]">
-              ولا تنتهي العوالم.
-            </span>
-          </motion.h1>
-
-          <motion.p
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.2 }}
-            className="text-base sm:text-xl text-white max-w-2xl mx-auto leading-relaxed drop-shadow-[0_3px_14px_rgba(0,0,0,1)] font-semibold"
-          >
-            اكتشف عوالم من الخيال، وعِش حكايات الأبطال، واستكشف قصصًا مترابطة تأخذك إلى ما وراء حدود الخيال.
-          </motion.p>
-
-          <motion.div
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.3 }}
-            className="flex flex-wrap items-center justify-center gap-4 pt-4"
-          >
-            <Link
-              href="/comics"
-              className="py-3.5 px-8 rounded-2xl bg-[#087C7B] hover:bg-[#075B5C] text-[#F7F1E6] font-bold text-sm shadow-[0_0_35px_rgba(8,124,123,0.8)] hover:scale-105 transition-all flex items-center gap-2 border border-white/30 backdrop-blur-sm"
+            <motion.div
+              className="absolute inset-0 z-0 bg-midnight-navy"
+              style={{ y: heroY, opacity: heroOpacity }}
             >
-              <BookOpen className="w-4 h-4" />
-              <span>ابدأ القراءة الآن</span>
-            </Link>
+              <img
+                src={magicLibraryBg}
+                alt="مملكة الكتب السحرية فوق السحاب"
+                className="w-full h-full object-contain sm:object-cover object-top"
+              />
+              {/* Subtle bottom gradient to blend seamlessly into the content */}
+              <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent sm:hidden" />
+            </motion.div>
 
-            <Link
-              href="/characters"
-              className="py-3.5 px-8 rounded-2xl bg-black/60 hover:bg-black/80 text-white font-semibold text-sm border border-white/40 hover:border-[#C5A15B] backdrop-blur-md transition-all flex items-center gap-2 shadow-2xl hover:scale-105"
-            >
-              <Users className="w-4 h-4 text-[#C5A15B]" />
-              <span>استكشف سجل الأبطال</span>
-            </Link>
-          </motion.div>
-        </div>
-      </section>
+            <div className="relative z-10 max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-8">
+              <motion.div
+                initial={{ opacity: 0, y: 25 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.6 }}
+                className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/30 text-[#E1C58B] text-xs font-semibold shadow-2xl"
+              >
+                <Sparkles className="w-4 h-4 text-[#C5A15B]" />
+                <span>كل قصة بوابة، وكل بطل حكاية، وكل عالم بداية لشيء أعظم.</span>
+              </motion.div>
 
-      {/* 1.5 DYNAMIC CINEMATIC EVENT & CARNIVAL BANNER */}
-      {activeEvents.length > 0 && (
+              <motion.h1
+                initial={{ opacity: 0, y: 30 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.7, delay: 0.1 }}
+                className="text-4xl sm:text-6xl lg:text-7xl font-bold text-white tracking-tight leading-[1.15] drop-shadow-[0_4px_24px_rgba(0,0,0,1)]"
+              >
+                هنا تبدأ الحكايات…{' '}
+                <span className="text-[#E1C58B] [text-shadow:_0_4px_24px_rgba(0,0,0,1),_0_0_12px_rgba(0,0,0,0.95)]">
+                  ولا تنتهي العوالم.
+                </span>
+              </motion.h1>
+
+              <motion.p
+                initial={{ opacity: 0, y: 30 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.7, delay: 0.2 }}
+                className="text-base sm:text-xl text-white max-w-2xl mx-auto leading-relaxed drop-shadow-[0_3px_14px_rgba(0,0,0,1)] font-semibold"
+              >
+                اكتشف عوالم من الخيال، وعِش حكايات الأبطال، واستكشف قصصًا مترابطة تأخذك إلى ما وراء حدود الخيال.
+              </motion.p>
+
+              <motion.div
+                initial={{ opacity: 0, y: 30 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.7, delay: 0.3 }}
+                className="flex flex-wrap items-center justify-center gap-4 pt-4"
+              >
+                <Link
+                  href="/comics"
+                  className="py-3.5 px-8 rounded-2xl bg-[#087C7B] hover:bg-[#075B5C] text-[#F7F1E6] font-bold text-sm shadow-[0_0_35px_rgba(8,124,123,0.8)] hover:scale-105 transition-all flex items-center gap-2 border border-white/30 backdrop-blur-sm"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  <span>ابدأ القراءة الآن</span>
+                </Link>
+
+                <Link
+                  href="/characters"
+                  className="py-3.5 px-8 rounded-2xl bg-black/60 hover:bg-black/80 text-white font-semibold text-sm border border-white/40 hover:border-[#C5A15B] backdrop-blur-md transition-all flex items-center gap-2 shadow-2xl hover:scale-105"
+                >
+                  <Users className="w-4 h-4 text-[#C5A15B]" />
+                  <span>استكشف سجل الأبطال</span>
+                </Link>
+              </motion.div>
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {/* 1.5 DYNAMIC CINEMATIC EVENT & CARNIVAL BANNER (suppressed while Grand Hero controls the homepage) */}
+      {!heroEventState.active && activeEvents.length > 0 && (
         <CinematicEventBanner events={activeEvents} />
       )}
 
