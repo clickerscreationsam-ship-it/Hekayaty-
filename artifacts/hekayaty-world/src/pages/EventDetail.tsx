@@ -653,7 +653,7 @@ export default function EventDetail() {
                       )}
                       <div className="pt-2 border-t border-zinc-800 flex items-center justify-between text-xs">
                         {vw.userId ? (
-                          <Link href={`/profile/${vw.userId}`} className="text-emerald-300 hover:underline font-bold">
+                          <Link href={vw.profileUrl || `/profile/${vw.userId}`} className="text-emerald-300 hover:underline font-bold">
                             عرض ملف الفائز الشخصي ↗
                           </Link>
                         ) : (

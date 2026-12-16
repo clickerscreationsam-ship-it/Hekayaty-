@@ -453,11 +453,33 @@ class EngagementService {
           })
       ),
       ...chunkArray(Array.from(profileIds), 250).map((chunk) =>
-        supabaseAdmin
-          .from('profiles')
-          .select('id, display_name, avatar_url, role')
-          .in('id', chunk)
-          .then(({ data }) => (data || []).forEach((p: any) => profilesMap.set(String(p.id), p)))
+        Promise.all([
+          supabaseAdmin
+            .from('profiles')
+            .select('id, display_name, username, avatar_url, role')
+            .in('id', chunk),
+          supabaseAdmin
+            .from('audit_logs')
+            .select('resource_id, metadata, created_at, id')
+            .eq('resource_type', 'profile_community')
+            .in('resource_id', chunk)
+            .order('created_at', { ascending: true })
+            .order('id', { ascending: true }),
+        ]).then(([profRes, ovRes]) => {
+          const ovUsernameMap = new Map<string, string>();
+          (ovRes.data || []).forEach((row: any) => {
+            if (row?.resource_id && row?.metadata?.username) {
+              ovUsernameMap.set(String(row.resource_id), String(row.metadata.username));
+            }
+          });
+          (profRes.data || []).forEach((p: any) => {
+            const uid = String(p.id);
+            profilesMap.set(uid, {
+              ...p,
+              resolved_username: ovUsernameMap.get(uid) || p.username || null,
+            });
+          });
+        })
       ),
     ]);
 
@@ -556,7 +578,7 @@ class EngagementService {
       } else if (t === 'author' || t === 'publisher' || t === 'reader' || t === 'user') {
         const p = profilesMap.get(id);
         if (p) {
-          const uname = buildFallbackUsername(p.display_name, String(p.id));
+          const uname = p.resolved_username || p.username || buildFallbackUsername(p.display_name, String(p.id));
           resolvedTitle = p.display_name || null;
           resolvedCover = p.avatar_url || null;
           resolvedLink = profilePathForRole(p.role, uname);
@@ -836,14 +858,49 @@ class EngagementService {
         .map((f) => f.userId);
     }
 
-    if (followerUserIds.length === 0) {
+    const uniqueFollowers = Array.from(new Set(followerUserIds.filter(Boolean)));
+    if (uniqueFollowers.length === 0) {
       return { notifiedCount: 0 };
     }
 
-    // 2. Filter by preference
+    // 2. Batch-fetch notification preferences across 250-ID chunks (eliminates N+1)
+    const prefsByUser = new Map<string, NotificationPreferences>();
+    const defaultPrefs: NotificationPreferences = {
+      notifyChapters: true,
+      notifyEpisodes: true,
+      notifyNewWorks: true,
+      notifyAuthorUpdates: true,
+      emailNotifications: false,
+    };
+
+    try {
+      const prefChunks = chunkArray(uniqueFollowers, 250);
+      const prefResults = await Promise.all(
+        prefChunks.map((chunk) =>
+          supabaseAdmin
+            .from('user_notification_preferences')
+            .select('user_id, notify_chapters, notify_episodes, notify_new_works, notify_author_updates, email_notifications')
+            .in('user_id', chunk)
+        )
+      );
+      for (const { data } of prefResults) {
+        for (const row of data || []) {
+          prefsByUser.set(String(row.user_id), {
+            notifyChapters: row.notify_chapters,
+            notifyEpisodes: row.notify_episodes,
+            notifyNewWorks: row.notify_new_works,
+            notifyAuthorUpdates: row.notify_author_updates,
+            emailNotifications: row.email_notifications,
+          });
+        }
+      }
+    } catch {
+      // Fall back cleanly to memoryPrefs / defaults
+    }
+
     const eligibleUserIds: string[] = [];
-    for (const uid of Array.from(new Set(followerUserIds))) {
-      const prefs = await this.getNotificationPreferences(uid);
+    for (const uid of uniqueFollowers) {
+      const prefs = prefsByUser.get(uid) || memoryPrefs.get(uid) || defaultPrefs;
       if (triggerType === 'new_chapter' && !prefs.notifyChapters) continue;
       if (triggerType === 'new_episode' && !prefs.notifyEpisodes) continue;
       if (triggerType === 'new_work' && !prefs.notifyNewWorks) continue;
@@ -855,7 +912,7 @@ class EngagementService {
       return { notifiedCount: 0 };
     }
 
-    // 3. Batch insert notifications
+    // 3. Batch-insert notifications in 500-row chunks (background micro-batching for large fan-outs > 1000)
     const notifications = eligibleUserIds.map((userId) => ({
       user_id: userId,
       type: 'content_update',
@@ -865,10 +922,23 @@ class EngagementService {
       is_read: false,
     }));
 
-    try {
-      await supabaseAdmin.from('notifications').insert(notifications);
-    } catch {
-      // If table doesn't support or error, continue gracefully
+    const insertBatches = chunkArray(notifications, 500);
+    const dispatchAll = async () => {
+      for (const batch of insertBatches) {
+        try {
+          await supabaseAdmin.from('notifications').insert(batch);
+        } catch {
+          // Continue remaining batches gracefully
+        }
+      }
+    };
+
+    if (notifications.length > 1000) {
+      setTimeout(() => {
+        void dispatchAll();
+      }, 0);
+    } else {
+      await dispatchAll();
     }
 
     return { notifiedCount: eligibleUserIds.length };
@@ -943,87 +1013,162 @@ class EngagementService {
   }
 
   async getAdminTopContent(contentType?: string, metric = 'views', limit = 10): Promise<any[]> {
-    // Collect stats from content tables (novels/stories, comics, series)
-    const results: any[] = [];
+    // Collect content items in parallel, then batch-aggregate stats in 3 queries (no N+1)
+    const candidates: Array<{
+      id: string;
+      title: string;
+      titleEn: string;
+      coverUrl: string;
+      contentType: string;
+      lookupType: ContentType;
+      contentTypeLabel: string;
+      author: string;
+    }> = [];
 
     try {
-      // 1. Stories / Novels
-      if (!contentType || contentType === 'novel' || contentType === 'story' || contentType === 'all') {
-        const { data: stories } = await supabaseAdmin.from('stories').select('id, title_ar, title_en, cover_image_url, author_name, classification').limit(15);
-        if (stories) {
-          for (const s of stories) {
-            const stats = await this.getEngagementStats('story', s.id);
-            results.push({
-              id: s.id,
-              title: s.title_ar,
-              titleEn: s.title_en,
-              coverUrl: s.cover_image_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=400&q=80',
-              contentType: 'novel',
-              contentTypeLabel: 'رواية أدبية',
-              author: s.author_name || 'حكاياتي',
-              views: stats.views,
-              likes: stats.likes,
-              followers: stats.followers,
-            });
-          }
-        }
+      const wantStories = !contentType || contentType === 'novel' || contentType === 'story' || contentType === 'all';
+      const wantComics = !contentType || contentType === 'comic' || contentType === 'all';
+      const wantSeries = !contentType || contentType === 'series' || contentType === 'all';
+
+      const [storiesRes, comicsRes, seriesRes] = await Promise.all([
+        wantStories
+          ? supabaseAdmin
+              .from('stories')
+              .select('id, title_ar, title_en, cover_image_url, author_ar, author, classification')
+              .limit(15)
+          : Promise.resolve({ data: [] as any[] }),
+        wantComics
+          ? supabaseAdmin
+              .from('comics')
+              .select('id, title_ar, title_en, cover_image_url, writer, classification')
+              .limit(15)
+          : Promise.resolve({ data: [] as any[] }),
+        wantSeries
+          ? supabaseAdmin
+              .from('series_platform')
+              .select('id, title_ar, title_en, cover_image_url, author_name, format')
+              .limit(15)
+          : Promise.resolve({ data: [] as any[] }),
+      ]);
+
+      for (const s of storiesRes.data || []) {
+        candidates.push({
+          id: String(s.id),
+          title: s.title_ar,
+          titleEn: s.title_en,
+          coverUrl: s.cover_image_url || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=400&q=80',
+          contentType: 'novel',
+          lookupType: 'story',
+          contentTypeLabel: 'رواية أدبية',
+          author: s.author_ar || s.author || 'حكاياتي',
+        });
       }
 
-      // 2. Comics
-      if (!contentType || contentType === 'comic' || contentType === 'all') {
-        const { data: comics } = await supabaseAdmin.from('comics').select('id, title_ar, title_en, cover_image_url, author_name, classification').limit(15);
-        if (comics) {
-          for (const c of comics) {
-            const stats = await this.getEngagementStats('comic', c.id);
-            results.push({
-              id: c.id,
-              title: c.title_ar,
-              titleEn: c.title_en,
-              coverUrl: c.cover_image_url || 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?auto=format&fit=crop&w=400&q=80',
-              contentType: 'comic',
-              contentTypeLabel: 'قصة مصورة',
-              author: c.author_name || 'حكاياتي',
-              views: stats.views,
-              likes: stats.likes,
-              followers: stats.followers,
-            });
-          }
-        }
+      for (const c of comicsRes.data || []) {
+        candidates.push({
+          id: String(c.id),
+          title: c.title_ar,
+          titleEn: c.title_en,
+          coverUrl: c.cover_image_url || 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?auto=format&fit=crop&w=400&q=80',
+          contentType: 'comic',
+          lookupType: 'comic',
+          contentTypeLabel: 'قصة مصورة',
+          author: c.writer || 'حكاياتي',
+        });
       }
 
-      // 3. Series
-      if (!contentType || contentType === 'series' || contentType === 'all') {
-        const { data: series } = await supabaseAdmin.from('series_platform').select('id, title_ar, title_en, cover_image_url, author_name, format').limit(15);
-        if (series) {
-          for (const ser of series) {
-            const stats = await this.getEngagementStats('series', ser.id);
-            results.push({
-              id: ser.id,
-              title: ser.title_ar,
-              titleEn: ser.title_en,
-              coverUrl: ser.cover_image_url || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=400&q=80',
-              contentType: 'series',
-              contentTypeLabel: 'سلسلة متسلسلة',
-              author: ser.author_name || 'حكاياتي',
-              views: stats.views,
-              likes: stats.likes,
-              followers: stats.followers,
-            });
-          }
-        }
+      for (const ser of seriesRes.data || []) {
+        candidates.push({
+          id: String(ser.id),
+          title: ser.title_ar,
+          titleEn: ser.title_en,
+          coverUrl: ser.cover_image_url || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=400&q=80',
+          contentType: 'series',
+          lookupType: 'series',
+          contentTypeLabel: 'سلسلة متسلسلة',
+          author: ser.author_name || 'حكاياتي',
+        });
       }
+
+      if (candidates.length === 0) return [];
+
+      const candidateIds = Array.from(new Set(candidates.map((c) => c.id)));
+      const viewsCount = new Map<string, number>();
+      const likesCount = new Map<string, number>();
+      const followsCount = new Map<string, number>();
+      const countKey = (ct: string, cid: string) => `${ct === 'novel' ? 'story' : ct}:${cid}`;
+
+      const idChunks = chunkArray(candidateIds, 100);
+      await Promise.all(
+        idChunks.flatMap((chunk) => [
+          fetchAllRows((from, to) =>
+            supabaseAdmin
+              .from('content_view_events')
+              .select('content_type, content_id, id')
+              .in('content_id', chunk)
+              .order('id', { ascending: true })
+              .range(from, to)
+          ).then(({ data }) => {
+            for (const row of data || []) {
+              const k = countKey(String(row.content_type), String(row.content_id));
+              viewsCount.set(k, (viewsCount.get(k) || 0) + 1);
+            }
+          }),
+          fetchAllRows((from, to) =>
+            supabaseAdmin
+              .from('content_likes')
+              .select('content_type, content_id, id')
+              .in('content_id', chunk)
+              .order('id', { ascending: true })
+              .range(from, to)
+          ).then(({ data }) => {
+            for (const row of data || []) {
+              const k = countKey(String(row.content_type), String(row.content_id));
+              likesCount.set(k, (likesCount.get(k) || 0) + 1);
+            }
+          }),
+          fetchAllRows((from, to) =>
+            supabaseAdmin
+              .from('content_follows')
+              .select('content_type, content_id, id')
+              .in('content_id', chunk)
+              .order('id', { ascending: true })
+              .range(from, to)
+          ).then(({ data }) => {
+            for (const row of data || []) {
+              const k = countKey(String(row.content_type), String(row.content_id));
+              followsCount.set(k, (followsCount.get(k) || 0) + 1);
+            }
+          }),
+        ])
+      );
+
+      const results = candidates.map((item) => {
+        const k = countKey(item.lookupType, item.id);
+        return {
+          id: item.id,
+          title: item.title,
+          titleEn: item.titleEn,
+          coverUrl: item.coverUrl,
+          contentType: item.contentType,
+          contentTypeLabel: item.contentTypeLabel,
+          author: item.author,
+          views: viewsCount.get(k) || 0,
+          likes: likesCount.get(k) || 0,
+          followers: followsCount.get(k) || 0,
+        };
+      });
+
+      results.sort((a, b) => {
+        if (metric === 'likes') return b.likes - a.likes;
+        if (metric === 'followers') return b.followers - a.followers;
+        return b.views - a.views;
+      });
+
+      return results.slice(0, limit);
     } catch {
-      // Fallback sample records for offline test run
+      return [];
     }
-
-    // Sort by requested metric
-    results.sort((a, b) => {
-      if (metric === 'likes') return b.likes - a.likes;
-      if (metric === 'followers') return b.followers - a.followers;
-      return b.views - a.views;
-    });
-
-    return results.slice(0, limit);
   }
 
   // ---------------------------------------------------------------------------

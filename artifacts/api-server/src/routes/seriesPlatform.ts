@@ -158,44 +158,62 @@ async function ensureStoreLoaded(force = false) {
     }
     isStoreInitialized = true;
     lastStoreLoadTime = now;
+    await reconcileScheduledContent();
   } catch (err) {
     // If Supabase table is not yet created, maintain clean empty memory store
     isStoreInitialized = true;
   }
 }
 
+// Persistent scheduled episode publisher (runs on load & 60s timer so serverless cold-starts persist too)
+async function reconcileScheduledContent() {
+  const now = new Date();
+  const nowIso = now.toISOString();
 
-// User interaction memory: follows & progress
-// key: userId:seriesId -> boolean
+  for (const ep of inMemoryEpisodes) {
+    if (ep.status === 'scheduled' && ep.scheduled_at && new Date(ep.scheduled_at) <= now) {
+      ep.status = 'published';
+      ep.publication_date = nowIso;
+      try {
+        await supabaseAdmin
+          .from('series_episodes')
+          .update({ status: 'published', publication_date: nowIso })
+          .eq('id', ep.id);
+      } catch {
+        // Non-blocking fallback
+      }
+      console.log(`[SeriesPlatform Scheduler] Auto-published episode: "${ep.title_ar}" (#${ep.episode_number})`);
+    }
+  }
+
+  for (const s of inMemorySeries) {
+    if (s.status === 'upcoming') {
+      const hasPublished = inMemoryEpisodes.some((e) => e.series_id === s.id && e.status === 'published');
+      if (hasPublished) {
+        s.status = 'ongoing';
+        try {
+          await supabaseAdmin
+            .from('series_platform')
+            .update({ status: 'ongoing' })
+            .eq('id', s.id);
+        } catch {
+          // Non-blocking fallback
+        }
+      }
+    }
+  }
+}
+
+// User interaction fallback memory (used only if DB tables are unavailable)
 const userFollows = new Map<string, boolean>();
 const userFavorites = new Map<string, boolean>();
-// key: userId:seriesId -> { currentEpisodeId, completedEpisodeIds: string[], lastReadAt, progressPercentage }
 const userReadingProgress = new Map<string, any>();
 
 // ---------------------------------------------------------------------------
 // BACKGROUND SERVER-SIDE SCHEDULER (Runs every 60s)
 // ---------------------------------------------------------------------------
 setInterval(() => {
-  const now = new Date();
-  let updatedCount = 0;
-
-  inMemoryEpisodes.forEach((ep) => {
-    if (ep.status === 'scheduled' && ep.scheduled_at && new Date(ep.scheduled_at) <= now) {
-      ep.status = 'published';
-      ep.publication_date = now.toISOString();
-      updatedCount++;
-      console.log(`[SeriesPlatform Scheduler] Auto-published episode: "${ep.title_ar}" (#${ep.episode_number})`);
-    }
-  });
-
-  inMemorySeries.forEach((s) => {
-    if (s.status === 'upcoming') {
-      const hasPublished = inMemoryEpisodes.some((e) => e.series_id === s.id && e.status === 'published');
-      if (hasPublished) {
-        s.status = 'ongoing';
-      }
-    }
-  });
+  void reconcileScheduledContent();
 }, 60000);
 
 // ---------------------------------------------------------------------------
@@ -329,14 +347,49 @@ seriesPlatformRouter.get('/user/library', requireAuth, async (req: any, res) => 
     await ensureStoreLoaded();
     const userId = req.user.id;
 
+    const [followsRes, progressRes] = await Promise.all([
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('content_follows')
+          .select('content_id, id')
+          .eq('user_id', userId)
+          .eq('content_type', 'series')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('reading_progress')
+          .select('*')
+          .eq('user_id', userId)
+          .eq('content_type', 'series')
+          .order('updated_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+    ]);
+
+    const followedIds = new Set<string>(
+      (followsRes.data || []).map((f: any) => String(f.content_id))
+    );
+    const dbProgressMap = new Map<string, any>();
+    (progressRes.data || []).forEach((p: any) => {
+      dbProgressMap.set(String(p.content_id), {
+        currentEpisodeId: null,
+        completedEpisodeIds: [],
+        progressPercentage: p.progress || 0,
+        lastReadAt: p.updated_at,
+      });
+    });
+
     const following: any[] = [];
     const inProgress: any[] = [];
 
     inMemorySeries.forEach((s) => {
-      if (userFollows.get(`${userId}:${s.id}`)) {
+      if (followedIds.has(s.id) || userFollows.get(`${userId}:${s.id}`)) {
         following.push(s);
       }
-      const prog = userReadingProgress.get(`${userId}:${s.id}`);
+      const prog = userReadingProgress.get(`${userId}:${s.id}`) || dbProgressMap.get(s.id);
       if (prog) {
         inProgress.push({
           series: s,
@@ -502,7 +555,7 @@ seriesPlatformRouter.get('/:slug/episodes/:episodeId', async (req, res) => {
   }
 });
 
-// POST /api/series-platform/:id/follow — Follow / Unfollow Series
+// POST /api/series-platform/:id/follow — Follow / Unfollow Series (Persisted in Supabase)
 seriesPlatformRouter.post('/:id/follow', requireAuth, async (req: any, res) => {
   try {
     await ensureStoreLoaded();
@@ -510,14 +563,44 @@ seriesPlatformRouter.post('/:id/follow', requireAuth, async (req: any, res) => {
     const seriesId = req.params.id;
     const key = `${userId}:${seriesId}`;
 
-    const current = !!userFollows.get(key);
-    const newStatus = !current;
+    let newStatus = false;
+    const { data: existing, error: selErr } = await supabaseAdmin
+      .from('content_follows')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('content_type', 'series')
+      .eq('content_id', seriesId)
+      .maybeSingle();
+
+    if (!selErr) {
+      if (existing) {
+        await supabaseAdmin.from('content_follows').delete().eq('id', existing.id);
+        newStatus = false;
+      } else {
+        await supabaseAdmin.from('content_follows').insert({
+          user_id: userId,
+          content_type: 'series',
+          content_id: seriesId,
+        });
+        newStatus = true;
+      }
+    } else {
+      newStatus = !userFollows.get(key);
+    }
+
     userFollows.set(key, newStatus);
 
     const series = inMemorySeries.find((s) => s.id === seriesId);
     if (series) {
-      series.followers_count += newStatus ? 1 : -1;
-      if (series.followers_count < 0) series.followers_count = 0;
+      series.followers_count = Math.max(0, (series.followers_count || 0) + (newStatus ? 1 : -1));
+      try {
+        await supabaseAdmin
+          .from('series_platform')
+          .update({ followers_count: series.followers_count })
+          .eq('id', seriesId);
+      } catch {
+        // Non-blocking count update
+      }
     }
 
     return res.json({
@@ -530,7 +613,7 @@ seriesPlatformRouter.post('/:id/follow', requireAuth, async (req: any, res) => {
   }
 });
 
-// POST /api/series-platform/:id/favorite — Favorite / Unfavorite Series
+// POST /api/series-platform/:id/favorite — Favorite / Unfavorite Series (Persisted in Supabase)
 seriesPlatformRouter.post('/:id/favorite', requireAuth, async (req: any, res) => {
   try {
     await ensureStoreLoaded();
@@ -538,8 +621,31 @@ seriesPlatformRouter.post('/:id/favorite', requireAuth, async (req: any, res) =>
     const seriesId = req.params.id;
     const key = `${userId}:${seriesId}`;
 
-    const current = !!userFavorites.get(key);
-    const newStatus = !current;
+    let newStatus = false;
+    const { data: existing, error: selErr } = await supabaseAdmin
+      .from('favorites')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('content_type', 'series')
+      .eq('content_id', seriesId)
+      .maybeSingle();
+
+    if (!selErr) {
+      if (existing) {
+        await supabaseAdmin.from('favorites').delete().eq('id', existing.id);
+        newStatus = false;
+      } else {
+        await supabaseAdmin.from('favorites').insert({
+          user_id: userId,
+          content_type: 'series',
+          content_id: seriesId,
+        });
+        newStatus = true;
+      }
+    } else {
+      newStatus = !userFavorites.get(key);
+    }
+
     userFavorites.set(key, newStatus);
 
     return res.json({
@@ -551,7 +657,7 @@ seriesPlatformRouter.post('/:id/favorite', requireAuth, async (req: any, res) =>
   }
 });
 
-// POST /api/series-platform/:id/episodes/:episodeId/progress — Save Reading Progress
+// POST /api/series-platform/:id/episodes/:episodeId/progress — Save Reading Progress (Persisted in Supabase)
 seriesPlatformRouter.post('/:id/episodes/:episodeId/progress', requireAuth, async (req: any, res) => {
   try {
     await ensureStoreLoaded();
@@ -582,6 +688,22 @@ seriesPlatformRouter.post('/:id/episodes/:episodeId/progress', requireAuth, asyn
     };
 
     userReadingProgress.set(key, updated);
+
+    try {
+      await supabaseAdmin.from('reading_progress').upsert(
+        {
+          user_id: userId,
+          content_type: 'series',
+          content_id: seriesId,
+          progress: progressPercentage,
+          is_completed: progressPercentage >= 100,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,content_type,content_id' }
+      );
+    } catch {
+      // Non-blocking fallback
+    }
 
     return res.json({ success: true, progress: updated });
   } catch (err: any) {

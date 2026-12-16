@@ -297,6 +297,42 @@ class CommunityService {
     return { followersByTarget, followingByUser };
   }
 
+  private catalogCache: {
+    expiresAt: number;
+    data: {
+      stories: any[];
+      comics: any[];
+      seriesList: any[];
+      products: any[];
+      publicCollections: any[];
+    };
+  } | null = null;
+
+  private async fetchCreatorCandidateProfiles(roleFilter?: string): Promise<any[]> {
+    const roles =
+      roleFilter === 'writer'
+        ? ['writer']
+        : roleFilter === 'publishing_house'
+        ? ['publishing_house']
+        : ['writer', 'publishing_house'];
+
+    const { data, error } = await fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('profiles')
+        .select('*')
+        .in('role', roles)
+        .eq('is_active', true)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to)
+    );
+
+    if (error) {
+      throw new Error(error.message || 'تعذر تحميل حسابات المبدعين ودور النشر');
+    }
+    return data || [];
+  }
+
   private async fetchAllRawProfiles(): Promise<any[]> {
     // Select '*' across PostgREST 1,000-row pages so all profiles are retrieved
     const { data, error } = await fetchAllRows((from, to) =>
@@ -315,6 +351,10 @@ class CommunityService {
   }
 
   private async fetchCatalogSummary() {
+    if (this.catalogCache && this.catalogCache.expiresAt > Date.now()) {
+      return this.catalogCache.data;
+    }
+
     const [storiesRes, comicsRes, seriesRes, productsRes, collectionsRes] = await Promise.all([
       fetchAllRows((from, to) =>
         supabaseAdmin
@@ -355,13 +395,20 @@ class CommunityService {
       ),
     ]);
 
-    return {
+    const summary = {
       stories: storiesRes.data || [],
       comics: comicsRes.data || [],
       seriesList: seriesRes.data || [],
       products: productsRes.data || [],
       publicCollections: collectionsRes.data || [],
     };
+
+    this.catalogCache = {
+      expiresAt: Date.now() + 15_000,
+      data: summary,
+    };
+
+    return summary;
   }
 
   private resolveAccountWorks(profile: any, catalog: Awaited<ReturnType<CommunityService['fetchCatalogSummary']>>) {
@@ -569,7 +616,7 @@ class CommunityService {
 
   async getHomepageDiscovery(viewerUserId?: string | null) {
     const [rawProfiles, overlays, followIndex, catalog] = await Promise.all([
-      this.fetchAllRawProfiles(),
+      this.fetchCreatorCandidateProfiles('all'),
       this.fetchOverlays(),
       this.fetchAccountFollowIndex(),
       this.fetchCatalogSummary(),
@@ -636,14 +683,14 @@ class CommunityService {
     },
     viewerUserId?: string | null
   ) {
+    const roleFilter = String(options.role || 'all').toLowerCase();
     const [rawProfiles, overlays, followIndex, catalog] = await Promise.all([
-      this.fetchAllRawProfiles(),
+      this.fetchCreatorCandidateProfiles(roleFilter),
       this.fetchOverlays(),
       this.fetchAccountFollowIndex(),
       this.fetchCatalogSummary(),
     ]);
 
-    const roleFilter = String(options.role || 'all').toLowerCase();
     const search = String(options.q || '').trim().toLowerCase();
     const genreFilter = String(options.genre || '').trim().toLowerCase();
     const sortBy = String(options.sort || 'featured').toLowerCase();

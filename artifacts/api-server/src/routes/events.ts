@@ -1,12 +1,13 @@
 import { Router, type IRouter } from 'express';
 import { requireAuth, requireRole } from '../middlewares/auth';
 import { chunkArray, fetchAllRows, supabaseAdmin } from '../lib/supabase';
+import { buildFallbackUsername, profilePathForRole } from '../services/communityService';
 import crypto from 'crypto';
 
 export const eventsRouter: IRouter = Router();
 export const adminEventsRouter: IRouter = Router();
 
-// Helper: Log event action into Supabase audit_logs
+// Helper: Log event action into Supabase audit_logs with standardized audit envelope
 async function logEventAction(
   userId: string | null,
   action: string,
@@ -15,13 +16,20 @@ async function logEventAction(
   metadata: any = {}
 ) {
   try {
-    await supabaseAdmin.from('audit_logs').insert({
+    const normalizedMeta =
+      metadata && typeof metadata === 'object'
+        ? { ...metadata, loggedAt: metadata.loggedAt || new Date().toISOString() }
+        : { value: metadata, loggedAt: new Date().toISOString() };
+    const { error } = await supabaseAdmin.from('audit_logs').insert({
       user_id: userId,
-      action,
-      resource_type: resourceType,
-      resource_id: resourceId,
-      metadata,
+      action: String(action || '').trim(),
+      resource_type: String(resourceType || '').trim(),
+      resource_id: String(resourceId || '').trim(),
+      metadata: normalizedMeta,
     });
+    if (error) {
+      console.error('Failed to log event action:', error.message);
+    }
   } catch (err) {
     console.error('Failed to log event action:', err);
   }
@@ -178,17 +186,47 @@ function normalizeNominees(nominees: any[]): any[] {
 
 async function fetchProfilesMapByIds(userIds: string[]) {
   const uniqueIds = Array.from(new Set(userIds.map((id) => String(id || '').trim()).filter(Boolean)));
-  const map = new Map<string, { display_name?: string | null; avatar_url?: string | null }>();
+  const map = new Map<
+    string,
+    {
+      display_name?: string | null;
+      username?: string | null;
+      role?: string | null;
+      avatar_url?: string | null;
+      profile_url?: string | null;
+    }
+  >();
   if (uniqueIds.length === 0) return map;
   const chunks = chunkArray(uniqueIds, 250);
   const results = await Promise.all(
     chunks.map((chunk) =>
-      supabaseAdmin.from('profiles').select('id, display_name, avatar_url').in('id', chunk)
+      Promise.all([
+        supabaseAdmin.from('profiles').select('id, display_name, username, role, avatar_url').in('id', chunk),
+        supabaseAdmin
+          .from('audit_logs')
+          .select('resource_id, metadata, created_at, id')
+          .eq('resource_type', 'profile_community')
+          .in('resource_id', chunk)
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true }),
+      ])
     )
   );
-  for (const { data } of results) {
-    (data || []).forEach((p: any) => {
-      map.set(String(p.id), p);
+  for (const [profRes, ovRes] of results) {
+    const ovUsernames = new Map<string, string>();
+    (ovRes.data || []).forEach((row: any) => {
+      if (row?.resource_id && row?.metadata?.username) {
+        ovUsernames.set(String(row.resource_id), String(row.metadata.username));
+      }
+    });
+    (profRes.data || []).forEach((p: any) => {
+      const uid = String(p.id);
+      const uname = ovUsernames.get(uid) || p.username || buildFallbackUsername(p.display_name, uid);
+      map.set(uid, {
+        ...p,
+        username: uname,
+        profile_url: profilePathForRole(p.role || 'writer', uname),
+      });
     });
   }
   return map;
@@ -196,7 +234,16 @@ async function fetchProfilesMapByIds(userIds: string[]) {
 
 function applyProfilesToNominees(
   nominees: any[],
-  profileMap: Map<string, { display_name?: string | null; avatar_url?: string | null }>
+  profileMap: Map<
+    string,
+    {
+      display_name?: string | null;
+      username?: string | null;
+      role?: string | null;
+      avatar_url?: string | null;
+      profile_url?: string | null;
+    }
+  >
 ) {
   if (!Array.isArray(nominees)) return [];
   return nominees.map((n: any) => {
@@ -209,6 +256,8 @@ function applyProfilesToNominees(
       ...n,
       name: liveName,
       userDisplayName: liveName,
+      username: p.username || n.username || null,
+      profileUrl: p.profile_url || n.profileUrl || null,
       avatarUrl: liveAvatar,
       image: liveAvatar,
     };
@@ -224,6 +273,8 @@ function sanitizeNomineePublic(n: any) {
     description: n.description || '',
     ...(n.userId ? { userId: n.userId } : {}),
     ...(n.userDisplayName ? { userDisplayName: n.userDisplayName } : {}),
+    ...(n.username ? { username: n.username } : {}),
+    ...(n.profileUrl ? { profileUrl: n.profileUrl } : {}),
     avatarUrl: n.avatarUrl || n.image || null,
     image: n.image || n.avatarUrl || null,
   };
@@ -236,6 +287,8 @@ function sanitizeWinnerPublic(w: any) {
     name: w.name,
     userId: w.userId || null,
     userDisplayName: w.userDisplayName || null,
+    ...(w.username ? { username: w.username } : {}),
+    ...(w.profileUrl ? { profileUrl: w.profileUrl } : {}),
     avatarUrl: w.avatarUrl || null,
     votes: w.votes,
     percentage: w.percentage,

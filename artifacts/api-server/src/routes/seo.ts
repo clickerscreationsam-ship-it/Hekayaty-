@@ -1,6 +1,7 @@
 import { Router, type IRouter } from 'express';
-import { supabaseAdmin } from '../lib/supabase';
-import { isDraft } from '../lib/publicationStatus';
+import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
+import { isDraft, syncPublicationStatuses } from '../lib/publicationStatus';
+import { buildFallbackUsername, profilePathForRole } from '../services/communityService';
 
 const router: IRouter = Router();
 
@@ -24,18 +25,48 @@ router.get('/seo/sitemap.xml', async (_req, res) => {
     const baseUrl = 'https://hekayaty.com';
     const now = new Date().toISOString().split('T')[0];
 
-    // Fetch published entities in parallel
-    const [comicsRes, storiesRes, charactersRes, worldsRes] = await Promise.all([
-      supabaseAdmin.from('comics').select('id, updated_at').limit(100),
-      supabaseAdmin.from('stories').select('id, updated_at').limit(100),
-      supabaseAdmin.from('characters').select('id, updated_at').limit(100),
-      supabaseAdmin.from('worlds').select('id, updated_at').limit(100),
+    await syncPublicationStatuses();
+
+    // Fetch all published entities & public creators across PostgREST pages
+    const [comicsRes, storiesRes, charactersRes, worldsRes, seriesRes, creatorsRes] = await Promise.all([
+      fetchAllRows((from, to) =>
+        supabaseAdmin.from('comics').select('id, updated_at').order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin.from('stories').select('id, updated_at').order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin.from('characters').select('id, updated_at').order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin.from('worlds').select('id, updated_at').order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('series_platform')
+          .select('id, slug, status, created_at')
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+      fetchAllRows((from, to) =>
+        supabaseAdmin
+          .from('profiles')
+          .select('id, display_name, username, role, is_active, updated_at')
+          .in('role', ['writer', 'publishing_house'])
+          .eq('is_active', true)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ]);
 
     const comics = (comicsRes.data || []).filter((c) => !isDraft(c.id));
     const stories = (storiesRes.data || []).filter((s) => !isDraft(s.id));
     const characters = charactersRes.data || [];
     const worlds = worldsRes.data || [];
+    const seriesList = (seriesRes.data || []).filter(
+      (ser: any) => ser.status !== 'draft' && ser.status !== 'archived'
+    );
+    const creators = creatorsRes.data || [];
 
     let xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
@@ -82,6 +113,21 @@ router.get('/seo/sitemap.xml', async (_req, res) => {
     for (const w of worlds) {
       const date = (w.updated_at || now).split('T')[0];
       xml += `  <url><loc>${baseUrl}/worlds/${w.id}</loc><lastmod>${date}</lastmod><priority>0.75</priority></url>\n`;
+    }
+
+    // Dynamic Series Platform
+    for (const ser of seriesList) {
+      const date = (ser.created_at || now).split('T')[0];
+      const slugOrId = encodeURIComponent(ser.slug || ser.id);
+      xml += `  <url><loc>${baseUrl}/series/${slugOrId}</loc><lastmod>${date}</lastmod><priority>0.8</priority></url>\n`;
+    }
+
+    // Public Writers & Publishing Houses (never include private readers)
+    for (const cr of creators) {
+      const date = (cr.updated_at || now).split('T')[0];
+      const uname = cr.username || buildFallbackUsername(cr.display_name, cr.id);
+      const path = profilePathForRole(cr.role, uname);
+      xml += `  <url><loc>${baseUrl}${path}</loc><lastmod>${date}</lastmod><priority>0.7</priority></url>\n`;
     }
 
     xml += `</urlset>`;

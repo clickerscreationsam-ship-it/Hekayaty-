@@ -517,7 +517,7 @@ export default function VotingPage() {
                   <span className="text-xs text-amber-300 font-mono">({w.votes} صوت • {w.percentage}%)</span>
                   {w.userId && (
                     <Link
-                      href={`/profile/${w.userId}`}
+                      href={w.profileUrl || `/profile/${w.userId}`}
                       className="text-xs text-emerald-300 hover:underline mr-1"
                     >
                       الملف الشخصي ↗
@@ -718,7 +718,7 @@ export default function VotingPage() {
 
                         {n.userId && (
                           <Link
-                            href={`/profile/${n.userId}`}
+                            href={n.profileUrl || `/profile/${n.userId}`}
                             onClick={(e) => e.stopPropagation()}
                             className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] px-2.5 py-1 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-[#E1C58B] font-bold transition-colors"
                           >
