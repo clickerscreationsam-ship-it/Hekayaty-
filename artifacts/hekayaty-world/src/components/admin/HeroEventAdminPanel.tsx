@@ -356,12 +356,14 @@ export function HeroEventAdminPanel({ events, toast }: Props) {
               </button>
             </div>
           </div>
-          <GrandCarnivalHero
-            event={previewEventData}
-            serverNow={serverNow}
-            previewMode
-            forcedPreviewPhase={previewPhase}
-          />
+          <div className="p-6 sm:p-8 flex justify-center bg-[radial-gradient(ellipse_at_top,#1B2845,#060D1A)]">
+            <GrandCarnivalHero
+              event={previewEventData}
+              serverNow={serverNow}
+              previewMode
+              forcedPreviewPhase={previewPhase}
+            />
+          </div>
         </div>
       )}
 
