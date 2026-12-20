@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/stores/useAppStore';
 import { useToast } from '@/hooks/use-toast';
-import { SEOHead } from '@/components/common/SEOHead';
+import { SEOHead, SITE_URL } from '@/components/common/SEOHead';
 import { SocialShareModal } from '@/components/common/SocialShareModal';
 import { getCharacterRarity } from '@/components/characters/LegendaryCharacterCard';
 import { TCGCardGameCard } from '@/components/characters/TCGCardGameCard';
@@ -298,15 +298,15 @@ export default function CharacterDetail() {
             alternateName: character.aliasAr || character.nameEn || undefined,
             image: character.image,
             description: character.bioAr,
-            url: `https://hekayaty.com/characters/${character.id}`,
+            url: `${SITE_URL}/characters/${character.id}`,
           },
           {
             '@context': 'https://schema.org',
             '@type': 'BreadcrumbList',
             itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
-              { '@type': 'ListItem', position: 2, name: 'الشخصيات', item: 'https://hekayaty.com/characters' },
-              { '@type': 'ListItem', position: 3, name: character.nameAr, item: `https://hekayaty.com/characters/${character.id}` },
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${SITE_URL}/` },
+              { '@type': 'ListItem', position: 2, name: 'الشخصيات', item: `${SITE_URL}/characters` },
+              { '@type': 'ListItem', position: 3, name: character.nameAr, item: `${SITE_URL}/characters/${character.id}` },
             ],
           },
         ]}

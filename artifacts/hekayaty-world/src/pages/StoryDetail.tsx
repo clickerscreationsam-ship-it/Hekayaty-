@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAppStore } from '@/stores/useAppStore';
-import { SEOHead } from '@/components/common/SEOHead';
+import { SEOHead, SITE_URL } from '@/components/common/SEOHead';
 import { SocialShareModal } from '@/components/common/SocialShareModal';
 import { LikeButton } from '@/components/engagement/LikeButton';
 import { FollowButton } from '@/components/engagement/FollowButton';
@@ -100,7 +100,7 @@ export default function StoryDetail() {
             '@type': 'Book',
             name: story.titleAr,
             headline: story.titleAr,
-            url: `https://hekayaty.com/stories/${story.id}`,
+            url: `${SITE_URL}/stories/${story.id}`,
             author: {
               '@type': 'Person',
               name: story.authorAr || story.author || 'فريق حكاياتي',
@@ -118,9 +118,9 @@ export default function StoryDetail() {
             '@context': 'https://schema.org',
             '@type': 'BreadcrumbList',
             itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
-              { '@type': 'ListItem', position: 2, name: 'الروايات والقصص', item: 'https://hekayaty.com/stories' },
-              { '@type': 'ListItem', position: 3, name: story.titleAr, item: `https://hekayaty.com/stories/${story.id}` },
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${SITE_URL}/` },
+              { '@type': 'ListItem', position: 2, name: 'الروايات والقصص', item: `${SITE_URL}/stories` },
+              { '@type': 'ListItem', position: 3, name: story.titleAr, item: `${SITE_URL}/stories/${story.id}` },
             ],
           },
         ]}

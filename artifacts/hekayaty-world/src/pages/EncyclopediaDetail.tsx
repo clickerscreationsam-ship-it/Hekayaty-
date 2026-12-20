@@ -2,7 +2,7 @@ import React from 'react';
 import { useRoute, Link } from 'wouter';
 import { useEncyclopediaById, useEncyclopedia, useCharacters, useWorlds } from '@/lib/hooks';
 import { BookMarked, Globe, Users, ChevronLeft, Tag, Sparkles } from 'lucide-react';
-import { SEOHead } from '@/components/common/SEOHead';
+import { SEOHead, SITE_URL } from '@/components/common/SEOHead';
 
 export default function EncyclopediaDetail() {
   const [, params] = useRoute('/encyclopedia/:id');
@@ -49,7 +49,7 @@ export default function EncyclopediaDetail() {
           headline: entry.titleAr,
           description: entry.descriptionAr,
           image: entry.image,
-          url: `https://hekayaty.com/encyclopedia/${entry.id}`,
+          url: `${SITE_URL}/encyclopedia/${entry.id}`,
           inLanguage: 'ar',
         }}
       />

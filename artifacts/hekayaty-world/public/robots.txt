@@ -49,4 +49,4 @@ Disallow: /mystery/*/episode/
 Disallow: /api/
 Disallow: /mockup/
 
-Sitemap: https://hekayaty.com/sitemap.xml
+Sitemap: https://hekayaty-v3.vercel.app/sitemap.xml

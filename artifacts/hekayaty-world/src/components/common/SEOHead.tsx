@@ -18,7 +18,11 @@ export interface SEOHeadProps {
   jsonLd?: Record<string, any> | Array<Record<string, any>>;
 }
 
-export const SITE_URL = 'https://hekayaty.com';
+export const SITE_URL =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'hekayaty.com' || window.location.hostname === 'www.hekayaty.com')
+    ? 'https://hekayaty.com'
+    : 'https://hekayaty-v3.vercel.app';
 export const DEFAULT_SITE_TITLE = 'حكاياتي | اكتشف الروايات والكتب والكتّاب العرب';
 export const DEFAULT_DESCRIPTION =
   'اكتشف الروايات والكتب العربية والكتّاب والأعمال الأصلية على حكاياتي. استكشف عوالم أدبية جديدة، وتعرّف على الكتّاب، واعثر على حكايتك القادمة.';

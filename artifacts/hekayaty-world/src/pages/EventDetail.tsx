@@ -3,7 +3,7 @@ import { useParams, Link } from 'wouter';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useToast } from '@/hooks/use-toast';
-import { SEOHead } from '@/components/common/SEOHead';
+import { SEOHead, SITE_URL } from '@/components/common/SEOHead';
 import {
   Sparkles,
   Trophy,
@@ -164,18 +164,18 @@ export default function EventDetail() {
             name: event.title_ar,
             description: event.description_ar,
             image: event.image_url,
-            url: `https://hekayaty.com/events/${slug}`,
+            url: `${SITE_URL}/events/${slug}`,
             startDate: event.start_date || undefined,
             endDate: event.end_date || undefined,
-            organizer: { '@type': 'Organization', name: 'Hekayaty', url: 'https://hekayaty.com/' },
+            organizer: { '@type': 'Organization', name: 'Hekayaty', url: `${SITE_URL}/` },
           },
           {
             '@context': 'https://schema.org',
             '@type': 'BreadcrumbList',
             itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
-              { '@type': 'ListItem', position: 2, name: 'الفعاليات', item: 'https://hekayaty.com/events' },
-              { '@type': 'ListItem', position: 3, name: event.title_ar, item: `https://hekayaty.com/events/${slug}` },
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${SITE_URL}/` },
+              { '@type': 'ListItem', position: 2, name: 'الفعاليات', item: `${SITE_URL}/events` },
+              { '@type': 'ListItem', position: 3, name: event.title_ar, item: `${SITE_URL}/events/${slug}` },
             ],
           },
         ]}

@@ -27,9 +27,9 @@ import worldNovaQadimImg from '@assets/generated_images/world_nova_qadim.jpg';
 import comicCoverImg from '@assets/generated_images/comic_1.jpg';
 
 const ABOUT_ALTERNATE_LINKS = [
-  { hreflang: 'ar', href: 'https://hekayaty.com/about-us' },
-  { hreflang: 'en', href: 'https://hekayaty.com/about-us?lang=en' },
-  { hreflang: 'x-default', href: 'https://hekayaty.com/about-us' },
+  { hreflang: 'ar', href: 'https://hekayaty-v3.vercel.app/about-us' },
+  { hreflang: 'en', href: 'https://hekayaty-v3.vercel.app/about-us?lang=en' },
+  { hreflang: 'x-default', href: 'https://hekayaty-v3.vercel.app/about-us' },
 ];
 
 export default function AboutUs() {
@@ -72,8 +72,8 @@ export default function AboutUs() {
           '@type': 'Organization',
           name: isAr ? 'حكاياتي' : 'Hekayaty',
           alternateName: ['Hekayaty', 'حكاياتي'],
-          url: 'https://hekayaty.com',
-          logo: 'https://hekayaty.com/assets/magic_library_clouds.png',
+          url: 'https://hekayaty-v3.vercel.app',
+          logo: 'https://hekayaty-v3.vercel.app/assets/og-cover.jpg',
           foundingDate: '2024',
           founders: [
             { '@type': 'Person', name: 'MN' },
@@ -95,7 +95,7 @@ export default function AboutUs() {
           description: isAr
             ? 'اكتشف حكاية حكاياتي، المنصة التي تجمع القراء والكتّاب ودور النشر، وتفتح آفاقًا جديدة للإبداع والقصص والأعمال الأصلية.'
             : 'Discover the story of Hekayaty, a creative storytelling platform connecting readers, writers, publishers, and original story worlds.',
-          url: isAr ? 'https://hekayaty.com/about-us' : 'https://hekayaty.com/about-us?lang=en',
+          url: isAr ? 'https://hekayaty-v3.vercel.app/about-us' : 'https://hekayaty-v3.vercel.app/about-us?lang=en',
           inLanguage: isAr ? 'ar' : 'en',
         },
       ],
@@ -363,7 +363,7 @@ export default function AboutUs() {
             : ['About Hekayaty', 'Hekayaty story', 'Arabic storytelling platform', 'writers', 'publishers', 'original productions']
         }
         canonicalUrl={
-          isAr ? 'https://hekayaty.com/about-us' : 'https://hekayaty.com/about-us?lang=en'
+          isAr ? '/about-us' : '/about-us?lang=en'
         }
         alternateLinks={ABOUT_ALTERNATE_LINKS}
         jsonLd={jsonLd}

@@ -9,7 +9,7 @@ import { useComic, useComics, useCharacters, useWorlds } from '@/lib/hooks';
 import type { Comic } from '@/types';
 import { useAppStore } from '@/stores/useAppStore';
 import { useToast } from '@/hooks/use-toast';
-import { SEOHead } from '@/components/common/SEOHead';
+import { SEOHead, SITE_URL } from '@/components/common/SEOHead';
 import { SocialShareModal } from '@/components/common/SocialShareModal';
 import { LikeButton } from '@/components/engagement/LikeButton';
 import { FollowButton } from '@/components/engagement/FollowButton';
@@ -202,7 +202,7 @@ export default function ComicDetail() {
                 bookFormat: 'GraphicNovel',
                 name: titleAr,
                 headline: titleAr,
-                url: `https://hekayaty.com/comics/${comic.id}`,
+                url: `${SITE_URL}/comics/${comic.id}`,
                 image: comic.coverImage,
                 description: synopsisAr,
                 genre: comic.genresAr || comic.genres || undefined,
@@ -220,9 +220,9 @@ export default function ComicDetail() {
                 '@context': 'https://schema.org',
                 '@type': 'BreadcrumbList',
                 itemListElement: [
-                  { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
-                  { '@type': 'ListItem', position: 2, name: 'القصص المصورة', item: 'https://hekayaty.com/comics' },
-                  { '@type': 'ListItem', position: 3, name: titleAr, item: `https://hekayaty.com/comics/${comic.id}` },
+                  { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${SITE_URL}/` },
+                  { '@type': 'ListItem', position: 2, name: 'القصص المصورة', item: `${SITE_URL}/comics` },
+                  { '@type': 'ListItem', position: 3, name: titleAr, item: `${SITE_URL}/comics/${comic.id}` },
                 ],
               },
             ]}

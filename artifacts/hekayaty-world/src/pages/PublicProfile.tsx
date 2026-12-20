@@ -28,7 +28,7 @@ import {
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useToast } from '@/hooks/use-toast';
-import { SEOHead } from '@/components/common/SEOHead';
+import { SEOHead, SITE_URL } from '@/components/common/SEOHead';
 
 const FALLBACK_BOOK_COVER =
   'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80';
@@ -253,8 +253,8 @@ export default function PublicProfile() {
                 '@context': 'https://schema.org',
                 '@type': 'Organization',
                 name: profile.displayName,
-                url: `https://hekayaty.com${profile.profileUrl}`,
-                logo: profile.avatarUrl || profile.coverUrl || 'https://hekayaty.com/assets/og-cover.jpg',
+                url: `${SITE_URL}${profile.profileUrl}`,
+                logo: profile.avatarUrl || profile.coverUrl || `${SITE_URL}/assets/og-cover.jpg`,
                 description: profile.bio || undefined,
               }
             : {
@@ -262,8 +262,8 @@ export default function PublicProfile() {
                 '@type': 'Person',
                 name: profile.displayName,
                 alternateName: `@${profile.username}`,
-                url: `https://hekayaty.com${profile.profileUrl}`,
-                image: profile.avatarUrl || profile.coverUrl || 'https://hekayaty.com/assets/og-cover.jpg',
+                url: `${SITE_URL}${profile.profileUrl}`,
+                image: profile.avatarUrl || profile.coverUrl || `${SITE_URL}/assets/og-cover.jpg`,
                 description: profile.bio || undefined,
                 jobTitle: isWriter ? 'Writer' : 'Reader',
               },
@@ -271,13 +271,13 @@ export default function PublicProfile() {
             '@context': 'https://schema.org',
             '@type': 'BreadcrumbList',
             itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
-              { '@type': 'ListItem', position: 2, name: 'المجتمع', item: 'https://hekayaty.com/community' },
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${SITE_URL}/` },
+              { '@type': 'ListItem', position: 2, name: 'المجتمع', item: `${SITE_URL}/community` },
               {
                 '@type': 'ListItem',
                 position: 3,
                 name: profile.displayName,
-                item: `https://hekayaty.com${profile.profileUrl}`,
+                item: `${SITE_URL}${profile.profileUrl}`,
               },
             ],
           },

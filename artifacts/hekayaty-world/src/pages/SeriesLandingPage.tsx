@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'wouter';
 import { motion } from 'framer-motion';
-import { SEOHead } from '@/components/common/SEOHead';
+import { SEOHead, SITE_URL } from '@/components/common/SEOHead';
 import { SocialShareModal } from '@/components/common/SocialShareModal';
 import { LikeButton } from '@/components/engagement/LikeButton';
 import { FollowButton } from '@/components/engagement/FollowButton';
@@ -129,7 +129,7 @@ export default function SeriesLandingPage() {
             '@context': 'https://schema.org',
             '@type': 'CreativeWorkSeries',
             name: series.title_ar,
-            url: `https://hekayaty.com/series/${series.slug || series.id}`,
+            url: `${SITE_URL}/series/${series.slug || series.id}`,
             image: series.cover_image_url || series.banner_image_url,
             description: series.short_description_ar || series.description_ar,
             author: { '@type': 'Person', name: series.author_name || series.publisher_name || 'فريق حكاياتي' },
@@ -139,9 +139,9 @@ export default function SeriesLandingPage() {
             '@context': 'https://schema.org',
             '@type': 'BreadcrumbList',
             itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
-              { '@type': 'ListItem', position: 2, name: 'السلاسل', item: 'https://hekayaty.com/series' },
-              { '@type': 'ListItem', position: 3, name: series.title_ar, item: `https://hekayaty.com/series/${series.slug || series.id}` },
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${SITE_URL}/` },
+              { '@type': 'ListItem', position: 2, name: 'السلاسل', item: `${SITE_URL}/series` },
+              { '@type': 'ListItem', position: 3, name: series.title_ar, item: `${SITE_URL}/series/${series.slug || series.id}` },
             ],
           },
         ]}

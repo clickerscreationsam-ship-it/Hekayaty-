@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/stores/useAppStore';
 import { useToast } from '@/hooks/use-toast';
-import { SEOHead } from '@/components/common/SEOHead';
+import { SEOHead, SITE_URL } from '@/components/common/SEOHead';
 import { SocialShareModal } from '@/components/common/SocialShareModal';
 
 export default function WorldDetail() {
@@ -80,16 +80,16 @@ export default function WorldDetail() {
             alternateName: world.nameEn || undefined,
             description: world.descriptionAr,
             image: world.image,
-            url: `https://hekayaty.com/worlds/${world.id}`,
+            url: `${SITE_URL}/worlds/${world.id}`,
             inLanguage: 'ar',
           },
           {
             '@context': 'https://schema.org',
             '@type': 'BreadcrumbList',
             itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
-              { '@type': 'ListItem', position: 2, name: 'الأكوان والعوالم', item: 'https://hekayaty.com/worlds' },
-              { '@type': 'ListItem', position: 3, name: world.nameAr, item: `https://hekayaty.com/worlds/${world.id}` },
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${SITE_URL}/` },
+              { '@type': 'ListItem', position: 2, name: 'الأكوان والعوالم', item: `${SITE_URL}/worlds` },
+              { '@type': 'ListItem', position: 3, name: world.nameAr, item: `${SITE_URL}/worlds/${world.id}` },
             ],
           },
         ]}

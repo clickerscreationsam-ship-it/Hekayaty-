@@ -1,9 +1,11 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from 'express';
 import {
+  applySiteUrl,
   detectSeoLang,
   generateRobotsTxt,
   getSectionSitemapXml,
   isSearchCrawler,
+  resolveRequestSiteUrl,
   resolveSeoPagePayload,
   serializeSeoHtmlDocument,
 } from '../lib/seoEngine';
@@ -25,10 +27,11 @@ const shareAnalytics: ShareRecord[] = [];
  * Dynamic Robots.txt
  * Routes: GET /robots.txt, GET /api/seo/robots.txt
  */
-router.get(['/robots.txt', '/seo/robots.txt'], (_req, res) => {
+router.get(['/robots.txt', '/seo/robots.txt'], (req, res) => {
+  const siteUrl = resolveRequestSiteUrl(req.headers);
   res.header('Content-Type', 'text/plain; charset=utf-8');
   res.header('Cache-Control', 'public, max-age=3600, s-maxage=14400');
-  return res.send(generateRobotsTxt());
+  return res.send(generateRobotsTxt(siteUrl));
 });
 
 /**
@@ -37,9 +40,10 @@ router.get(['/robots.txt', '/seo/robots.txt'], (_req, res) => {
  *         GET /sitemap-(core|works|community|lore).xml,
  *         GET /api/seo/sitemap-(core|works|community|lore).xml
  */
-router.get(['/sitemap.xml', '/seo/sitemap.xml'], async (_req, res) => {
+router.get(['/sitemap.xml', '/seo/sitemap.xml'], async (req, res) => {
   try {
-    const xml = await getSectionSitemapXml('index');
+    const siteUrl = resolveRequestSiteUrl(req.headers);
+    const xml = applySiteUrl(await getSectionSitemapXml('index'), siteUrl);
     res.header('Content-Type', 'application/xml; charset=utf-8');
     res.header('Cache-Control', 'public, max-age=1800, s-maxage=7200');
     return res.send(xml);
@@ -59,7 +63,8 @@ router.get(
       return res.status(404).type('text/plain').send('Sitemap section not found');
     }
     try {
-      const xml = await getSectionSitemapXml(section);
+      const siteUrl = resolveRequestSiteUrl(req.headers);
+      const xml = applySiteUrl(await getSectionSitemapXml(section), siteUrl);
       res.header('Content-Type', 'application/xml; charset=utf-8');
       res.header('Cache-Control', 'public, max-age=1800, s-maxage=7200');
       return res.send(xml);
@@ -75,10 +80,11 @@ router.get(
  */
 router.get('/seo/render', async (req, res) => {
   try {
+    const siteUrl = resolveRequestSiteUrl(req.headers);
     const targetPath = String(req.query.path || '/');
     const lang = detectSeoLang(req.query);
     const payload = await resolveSeoPagePayload(targetPath, lang);
-    const html = serializeSeoHtmlDocument(payload);
+    const html = applySiteUrl(serializeSeoHtmlDocument(payload), siteUrl);
     res.status(payload.statusCode);
     res.header('Content-Type', 'text/html; charset=utf-8');
     res.header('X-Robots-Tag', payload.robots);
@@ -116,9 +122,10 @@ export async function crawlerSeoMiddleware(req: Request, res: Response, next: Ne
   }
 
   try {
+    const siteUrl = resolveRequestSiteUrl(req.headers);
     const lang = detectSeoLang(req.query);
     const payload = await resolveSeoPagePayload(p, lang);
-    const html = serializeSeoHtmlDocument(payload);
+    const html = applySiteUrl(serializeSeoHtmlDocument(payload), siteUrl);
     res.status(payload.statusCode);
     res.header('Content-Type', 'text/html; charset=utf-8');
     res.header('X-Robots-Tag', payload.robots);

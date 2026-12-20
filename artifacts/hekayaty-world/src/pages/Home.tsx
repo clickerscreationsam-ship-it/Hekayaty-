@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, useScroll, useTransform, AnimatePresence } from 'framer-motion';
 import { Link } from 'wouter';
-import { SEOHead } from '@/components/common/SEOHead';
+import { SEOHead, SITE_URL } from '@/components/common/SEOHead';
 import { CinematicEventBanner } from '@/components/common/CinematicEventBanner';
 import { GrandCarnivalHero } from '@/components/common/GrandCarnivalHero';
 import { HomeCarnivalTop10Section } from '@/components/common/HomeCarnivalTop10Section';
@@ -120,8 +120,8 @@ export default function Home() {
       '@context': 'https://schema.org',
       '@type': 'Organization',
       name: isEn ? 'Hekayaty' : 'حكاياتي | HEKAYATY',
-      url: 'https://hekayaty.com/',
-      logo: 'https://hekayaty.com/favicon.svg',
+      url: `${SITE_URL}/`,
+      logo: `${SITE_URL}/favicon.svg`,
       sameAs: [
         'https://www.facebook.com/share/1CynVnhFwJ/',
         'https://www.instagram.com/hekayaty3949',
@@ -134,11 +134,11 @@ export default function Home() {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
       name: isEn ? 'Hekayaty' : 'حكاياتي',
-      url: 'https://hekayaty.com/',
+      url: `${SITE_URL}/`,
       inLanguage: isEn ? 'en' : 'ar',
       potentialAction: {
         '@type': 'SearchAction',
-        target: 'https://hekayaty.com/discover?q={search_term_string}',
+        target: `${SITE_URL}/discover?q={search_term_string}`,
         'query-input': 'required name=search_term_string',
       },
     },

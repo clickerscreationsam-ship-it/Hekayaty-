@@ -2,9 +2,29 @@ import { fetchAllRows, supabaseAdmin } from './supabase';
 import { isDraft, syncPublicationStatuses } from './publicationStatus';
 import { buildFallbackUsername, communityService, profilePathForRole } from '../services/communityService';
 
-export const SITE_URL = 'https://hekayaty.com';
+export const SITE_URL = 'https://hekayaty-v3.vercel.app';
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/assets/og-cover.jpg`;
 export const SITE_LOGO_URL = `${SITE_URL}/favicon.svg`;
+
+export function resolveRequestSiteUrl(
+  headers?: Record<string, string | string[] | undefined>
+): string {
+  const rawHost = headers?.['x-forwarded-host'] || headers?.host;
+  const hostVal = (Array.isArray(rawHost) ? rawHost[0] : String(rawHost || ''))
+    .split(',')[0]
+    .trim()
+    .toLowerCase()
+    .split(':')[0];
+  if (hostVal === 'hekayaty.com' || hostVal === 'www.hekayaty.com') {
+    return 'https://hekayaty.com';
+  }
+  return SITE_URL;
+}
+
+export function applySiteUrl(content: string, siteUrl: string): string {
+  if (!siteUrl || siteUrl === SITE_URL) return content;
+  return content.split(SITE_URL).join(siteUrl);
+}
 
 export type SeoLang = 'ar' | 'en';
 
@@ -175,9 +195,9 @@ export function escapeHtml(value: string | number | null | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
-export function generateRobotsTxt(): string {
+export function generateRobotsTxt(siteUrl: string = SITE_URL): string {
   return [
-    '# Robots.txt for Hekayaty (hekayaty.com)',
+    `# Robots.txt for Hekayaty (${siteUrl.replace(/^https?:\/\//, '')})`,
     'User-agent: *',
     'Allow: /',
     'Allow: /about-us',
@@ -228,7 +248,7 @@ export function generateRobotsTxt(): string {
     'Disallow: /api/',
     'Disallow: /mockup/',
     '',
-    `Sitemap: ${SITE_URL}/sitemap.xml`,
+    `Sitemap: ${siteUrl}/sitemap.xml`,
     '',
   ].join('\n');
 }
