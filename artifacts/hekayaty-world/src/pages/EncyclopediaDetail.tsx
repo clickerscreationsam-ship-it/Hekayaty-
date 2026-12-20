@@ -2,6 +2,7 @@ import React from 'react';
 import { useRoute, Link } from 'wouter';
 import { useEncyclopediaById, useEncyclopedia, useCharacters, useWorlds } from '@/lib/hooks';
 import { BookMarked, Globe, Users, ChevronLeft, Tag, Sparkles } from 'lucide-react';
+import { SEOHead } from '@/components/common/SEOHead';
 
 export default function EncyclopediaDetail() {
   const [, params] = useRoute('/encyclopedia/:id');
@@ -14,6 +15,7 @@ export default function EncyclopediaDetail() {
   if (!entry) {
     return (
       <div className="min-h-screen py-20 px-4 text-center font-arabic" dir="rtl">
+        <SEOHead noIndex title="المادة غير موجودة" description="المدخل الموسوعي غير متاح." />
         <h2 className="text-2xl font-bold text-foreground mb-2">المادة التوثيقية غير موجودة</h2>
         <p className="text-sm text-foreground/50 mb-6">ربما تم نقل المدخل أو أن المعرف غير دقيق.</p>
         <Link
@@ -34,6 +36,23 @@ export default function EncyclopediaDetail() {
 
   return (
     <div className="min-h-screen py-8 px-4 sm:px-6 lg:px-8 max-w-[1000px] mx-auto font-arabic" dir="rtl">
+      <SEOHead
+        title={`${entry.titleAr} | موسوعة حكاياتي`}
+        description={entry.descriptionAr?.slice(0, 158) || `مقال موسوعي حول ${entry.titleAr} في عالم حكاياتي.`}
+        canonicalUrl={`/encyclopedia/${entry.id}`}
+        ogImage={entry.image}
+        ogImageAlt={entry.titleAr}
+        ogType="article"
+        jsonLd={{
+          '@context': 'https://schema.org',
+          '@type': 'Article',
+          headline: entry.titleAr,
+          description: entry.descriptionAr,
+          image: entry.image,
+          url: `https://hekayaty.com/encyclopedia/${entry.id}`,
+          inLanguage: 'ar',
+        }}
+      />
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-foreground/60 mb-6">
         <Link href="/" className="hover:text-deep-teal dark:hover:text-antique-gold transition-colors">

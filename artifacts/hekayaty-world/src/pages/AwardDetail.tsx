@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'wouter';
 import { api } from '@/lib/api';
+import { SEOHead } from '@/components/common/SEOHead';
 
 export default function AwardDetail() {
   const params = useParams<{ certId: string }>();
@@ -36,6 +37,7 @@ export default function AwardDetail() {
   if (notFound || !cert) {
     return (
       <div className="min-h-screen bg-[#0E131F] flex flex-col items-center justify-center gap-4 font-arabic" dir="rtl">
+        <SEOHead noIndex title="الشهادة غير موجودة" description="لم يتم العثور على هذه الشهادة." />
         <span className="text-5xl">❌</span>
         <p className="text-zinc-400">لم يتم العثور على هذه الشهادة أو رقمها غير صحيح</p>
         <Link href="/awards">
@@ -47,6 +49,12 @@ export default function AwardDetail() {
 
   return (
     <div className="min-h-screen bg-[#0E131F] text-white font-arabic flex items-center justify-center p-6" dir="rtl">
+      <SEOHead
+        title={`شهادة جائزة: ${cert.winner_name} — ${cert.award_title}`}
+        description={`شهادة تكريم رسمية موثقة من حكاياتي لـ ${cert.winner_name} عن جائزة ${cert.award_title}.`}
+        canonicalUrl={`/awards/${certId}`}
+        ogType="article"
+      />
       <div className="max-w-2xl w-full">
         {/* Certificate Card */}
         <div className="relative bg-gradient-to-br from-[#1a1200] via-zinc-900 to-[#0E131F] border-2 border-[#C5A15B] rounded-3xl p-8 shadow-[0_0_60px_rgba(197,161,91,0.3)] overflow-hidden">

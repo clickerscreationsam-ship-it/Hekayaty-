@@ -5,6 +5,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
 import { RootLayout } from '@/components/layout/RootLayout';
 import { ScrollToTop } from '@/components/common/ScrollToTop';
+import { SEOHead } from '@/components/common/SEOHead';
 import { useAuthStore } from '@/stores/useAuthStore';
 import '@/lib/supabase';
 import { shouldRedirectToResetPassword, subscribeRecoveryEvent } from '@/lib/recovery';
@@ -60,6 +61,7 @@ const News = lazy(() => import('@/pages/News'));
 const NewsDetail = lazy(() => import('@/pages/NewsDetail'));
 const Events = lazy(() => import('@/pages/Events'));
 const EventDetail = lazy(() => import('@/pages/EventDetail'));
+const CarnivalTop10Page = lazy(() => import('@/pages/CarnivalTop10Page'));
 const Mystery = lazy(() => import('@/pages/Mystery'));
 const MysteryEpisodeReader = lazy(() => import('@/pages/MysteryEpisodeReader'));
 const VotingPage = lazy(() => import('@/pages/VotingPage'));
@@ -74,6 +76,7 @@ const PublicProfile = lazy(() => import('@/pages/PublicProfile'));
 const Editorial = lazy(() => import('@/pages/Editorial'));
 const AdminDashboard = lazy(() => import('@/pages/AdminDashboard'));
 const PublishingStudio = lazy(() => import('@/pages/PublishingStudio'));
+const AboutUs = lazy(() => import('@/pages/AboutUs'));
 
 const NotFound = lazy(() => import('@/pages/not-found'));
 
@@ -88,10 +91,43 @@ function PageLoader() {
   );
 }
 
+const PRIVATE_SEO_PREFIXES = [
+  '/admin',
+  '/publishing-studio',
+  '/editorial',
+  '/following',
+  '/my-series',
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+  '/welcome',
+  '/welcome-aboard',
+  '/subscribe/payment',
+  '/subscribe/redeem',
+  '/reader',
+  '/voting',
+];
+
+function isPrivateSeoPath(path: string): boolean {
+  const clean = (path || '/').split('?')[0].toLowerCase();
+  if (clean === '/profile') return true;
+  if (PRIVATE_SEO_PREFIXES.some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`))) {
+    return true;
+  }
+  return (
+    /^\/comics\/[^/]+\/(read|immersive)$/i.test(clean) ||
+    /^\/stories\/[^/]+\/read$/i.test(clean) ||
+    /^\/series\/[^/]+\/read\/[^/]+$/i.test(clean) ||
+    /^\/mystery\/[^/]+$/i.test(clean)
+  );
+}
+
 function Router() {
   const { initAuth } = useAuthStore();
   const [location, setLocation] = useLocation();
   const [redirectingToReset, setRedirectingToReset] = useState(() => shouldRedirectToResetPassword());
+  const privateRoute = isPrivateSeoPath(location);
 
   useEffect(() => {
     initAuth();
@@ -119,6 +155,13 @@ function Router() {
 
   return (
     <>
+      {privateRoute && (
+        <SEOHead
+          noIndex
+          title="حكاياتي"
+          description="مساحة خاصة بالحساب أو القارئ على منصة حكاياتي."
+        />
+      )}
       <ScrollToTop />
       <RootLayout>
         <Suspense fallback={<PageLoader />}>
@@ -186,12 +229,14 @@ function Router() {
           <Route path="/mystery/:slug" component={MysteryEpisodeReader} />
           <Route path="/carnivals" component={Events} />
           <Route path="/carnivals/:slug" component={EventDetail} />
+          <Route path="/carnival/top-10" component={CarnivalTop10Page} />
           <Route path="/competitions/:slug" component={CompetitionDetail} />
           <Route path="/voting/:slug" component={VotingPage} />
           <Route path="/awards" component={Awards} />
           <Route path="/awards/:certId" component={AwardDetail} />
           <Route path="/community" component={Community} />
           <Route path="/card-game" component={CardGame} />
+          <Route path="/about-us" component={AboutUs} />
 
           {/* User Profile & Internal Editorial */}
           <Route path="/following" component={FollowingPage} />

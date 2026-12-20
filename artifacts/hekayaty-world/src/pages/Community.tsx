@@ -5,6 +5,8 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { api } from '@/lib/api';
 import { CommunityDirectoryPanel } from '@/components/community/CommunityDirectoryPanel';
+import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 import {
   Users,
   Image as ImageIcon,
@@ -66,6 +68,8 @@ function avatarFallback(name: string): string {
 
 export default function Community() {
   const { toast } = useToast();
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const { user, isAuthenticated } = useAuthStore();
 
   const [activeTab, setActiveTab] = useState<'directory' | 'discussions' | 'fanart' | 'events'>(() => {
@@ -216,7 +220,21 @@ export default function Community() {
   ] as const;
 
   return (
-    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic" dir="rtl">
+    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic" dir={isEn ? 'ltr' : 'rtl'}>
+      <SEOHead
+        title={
+          isEn
+            ? 'Hekayaty Community — Discover Arabic Writers & Publishers'
+            : 'مجتمع حكاياتي — اكتشف الكتّاب ودور النشر العربية'
+        }
+        description={
+          isEn
+            ? 'Meet Arabic authors and publishing houses on Hekayaty. Explore verified writer profiles, catalogs, and published books.'
+            : 'تعرّف على الكتّاب العرب ودور النشر المشاركة في منصة حكاياتي وتابع أحدث إصداراتهم وأعمالهم الأدبية.'
+        }
+        canonicalUrl="/community"
+        ogType="website"
+      />
 
       {/* ── Header ── */}
       <div className="mb-10 text-right">

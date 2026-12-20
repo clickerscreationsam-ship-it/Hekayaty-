@@ -3,6 +3,7 @@ import { useParams, Link } from 'wouter';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useToast } from '@/hooks/use-toast';
+import { SEOHead } from '@/components/common/SEOHead';
 
 export default function CompetitionDetail() {
   const params = useParams<{ slug: string }>();
@@ -78,6 +79,7 @@ export default function CompetitionDetail() {
   if (!competition) {
     return (
       <div className="min-h-screen bg-[#0E131F] flex flex-col items-center justify-center gap-4 font-arabic" dir="rtl">
+        <SEOHead noIndex title="المسابقة غير موجودة" description="المسابقة المطلوبة غير متاحة." />
         <span className="text-5xl">🏆</span>
         <p className="text-zinc-400">لم يتم العثور على هذه المسابقة</p>
         <Link href="/events">
@@ -91,6 +93,12 @@ export default function CompetitionDetail() {
 
   return (
     <div className="min-h-screen bg-[#0E131F] text-white font-arabic" dir="rtl">
+      <SEOHead
+        title={`${meta.title_ar || slug} | مسابقات حكاياتي`}
+        description={meta.description_ar || 'شارك في مسابقات حكاياتي الأدبية والفنية الرسمية.'}
+        canonicalUrl={`/competitions/${slug}`}
+        ogType="article"
+      />
       {/* Hero */}
       <div className="bg-gradient-to-b from-[#087C7B]/20 to-[#0E131F] border-b border-[#087C7B]/20 py-16 px-6 text-center">
         <div className="inline-flex items-center gap-2 bg-[#087C7B]/20 border border-[#087C7B]/40 rounded-full px-4 py-1 text-[#087C7B] text-sm mb-4">

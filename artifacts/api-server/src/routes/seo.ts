@@ -1,7 +1,12 @@
-import { Router, type IRouter } from 'express';
-import { fetchAllRows, supabaseAdmin } from '../lib/supabase';
-import { isDraft, syncPublicationStatuses } from '../lib/publicationStatus';
-import { buildFallbackUsername, profilePathForRole } from '../services/communityService';
+import { Router, type IRouter, type Request, type Response, type NextFunction } from 'express';
+import {
+  detectSeoLang,
+  generateRobotsTxt,
+  getSectionSitemapXml,
+  isSearchCrawler,
+  resolveSeoPagePayload,
+  serializeSeoHtmlDocument,
+} from '../lib/seoEngine';
 
 const router: IRouter = Router();
 
@@ -17,128 +22,117 @@ interface ShareRecord {
 const shareAnalytics: ShareRecord[] = [];
 
 /**
- * Dynamic XML Sitemap
- * Route: GET /api/seo/sitemap.xml
+ * Dynamic Robots.txt
+ * Routes: GET /robots.txt, GET /api/seo/robots.txt
  */
-router.get('/seo/sitemap.xml', async (_req, res) => {
+router.get(['/robots.txt', '/seo/robots.txt'], (_req, res) => {
+  res.header('Content-Type', 'text/plain; charset=utf-8');
+  res.header('Cache-Control', 'public, max-age=3600, s-maxage=14400');
+  return res.send(generateRobotsTxt());
+});
+
+/**
+ * Dynamic XML Sitemap Index & Sectioned Sitemaps
+ * Routes: GET /sitemap.xml, GET /api/seo/sitemap.xml,
+ *         GET /sitemap-(core|works|community|lore).xml,
+ *         GET /api/seo/sitemap-(core|works|community|lore).xml
+ */
+router.get(['/sitemap.xml', '/seo/sitemap.xml'], async (_req, res) => {
   try {
-    const baseUrl = 'https://hekayaty.com';
-    const now = new Date().toISOString().split('T')[0];
-
-    await syncPublicationStatuses();
-
-    // Fetch all published entities & public creators across PostgREST pages
-    const [comicsRes, storiesRes, charactersRes, worldsRes, seriesRes, creatorsRes] = await Promise.all([
-      fetchAllRows((from, to) =>
-        supabaseAdmin.from('comics').select('id, updated_at').order('id', { ascending: true }).range(from, to)
-      ),
-      fetchAllRows((from, to) =>
-        supabaseAdmin.from('stories').select('id, updated_at').order('id', { ascending: true }).range(from, to)
-      ),
-      fetchAllRows((from, to) =>
-        supabaseAdmin.from('characters').select('id, updated_at').order('id', { ascending: true }).range(from, to)
-      ),
-      fetchAllRows((from, to) =>
-        supabaseAdmin.from('worlds').select('id, updated_at').order('id', { ascending: true }).range(from, to)
-      ),
-      fetchAllRows((from, to) =>
-        supabaseAdmin
-          .from('series_platform')
-          .select('id, slug, status, created_at')
-          .order('id', { ascending: true })
-          .range(from, to)
-      ),
-      fetchAllRows((from, to) =>
-        supabaseAdmin
-          .from('profiles')
-          .select('id, display_name, username, role, is_active, updated_at')
-          .in('role', ['writer', 'publishing_house'])
-          .eq('is_active', true)
-          .order('id', { ascending: true })
-          .range(from, to)
-      ),
-    ]);
-
-    const comics = (comicsRes.data || []).filter((c) => !isDraft(c.id));
-    const stories = (storiesRes.data || []).filter((s) => !isDraft(s.id));
-    const characters = charactersRes.data || [];
-    const worlds = worldsRes.data || [];
-    const seriesList = (seriesRes.data || []).filter(
-      (ser: any) => ser.status !== 'draft' && ser.status !== 'archived'
-    );
-    const creators = creatorsRes.data || [];
-
-    let xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml">
-  <!-- Core Static Portals -->
-  <url>
-    <loc>${baseUrl}/</loc>
-    <lastmod>${now}</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>1.0</priority>
-    <xhtml:link rel="alternate" hreflang="ar" href="${baseUrl}/" />
-    <xhtml:link rel="alternate" hreflang="en" href="${baseUrl}/?lang=en" />
-  </url>
-  <url><loc>${baseUrl}/comics</loc><lastmod>${now}</lastmod><priority>0.9</priority></url>
-  <url><loc>${baseUrl}/stories</loc><lastmod>${now}</lastmod><priority>0.9</priority></url>
-  <url><loc>${baseUrl}/characters</loc><lastmod>${now}</lastmod><priority>0.85</priority></url>
-  <url><loc>${baseUrl}/worlds</loc><lastmod>${now}</lastmod><priority>0.85</priority></url>
-  <url><loc>${baseUrl}/timeline</loc><lastmod>${now}</lastmod><priority>0.8</priority></url>
-  <url><loc>${baseUrl}/encyclopedia</loc><lastmod>${now}</lastmod><priority>0.8</priority></url>
-  <url><loc>${baseUrl}/news</loc><lastmod>${now}</lastmod><priority>0.8</priority></url>
-  <url><loc>${baseUrl}/events</loc><lastmod>${now}</lastmod><priority>0.75</priority></url>
-  <url><loc>${baseUrl}/selected</loc><lastmod>${now}</lastmod><priority>0.75</priority></url>
-`;
-
-    // Dynamic Stories
-    for (const s of stories) {
-      const date = (s.updated_at || now).split('T')[0];
-      xml += `  <url><loc>${baseUrl}/stories/${s.id}</loc><lastmod>${date}</lastmod><priority>0.8</priority></url>\n`;
-    }
-
-    // Dynamic Comics
-    for (const c of comics) {
-      const date = (c.updated_at || now).split('T')[0];
-      xml += `  <url><loc>${baseUrl}/comics/${c.id}</loc><lastmod>${date}</lastmod><priority>0.8</priority></url>\n`;
-    }
-
-    // Dynamic Characters
-    for (const ch of characters) {
-      const date = (ch.updated_at || now).split('T')[0];
-      xml += `  <url><loc>${baseUrl}/characters/${ch.id}</loc><lastmod>${date}</lastmod><priority>0.75</priority></url>\n`;
-    }
-
-    // Dynamic Worlds
-    for (const w of worlds) {
-      const date = (w.updated_at || now).split('T')[0];
-      xml += `  <url><loc>${baseUrl}/worlds/${w.id}</loc><lastmod>${date}</lastmod><priority>0.75</priority></url>\n`;
-    }
-
-    // Dynamic Series Platform
-    for (const ser of seriesList) {
-      const date = (ser.created_at || now).split('T')[0];
-      const slugOrId = encodeURIComponent(ser.slug || ser.id);
-      xml += `  <url><loc>${baseUrl}/series/${slugOrId}</loc><lastmod>${date}</lastmod><priority>0.8</priority></url>\n`;
-    }
-
-    // Public Writers & Publishing Houses (never include private readers)
-    for (const cr of creators) {
-      const date = (cr.updated_at || now).split('T')[0];
-      const uname = cr.username || buildFallbackUsername(cr.display_name, cr.id);
-      const path = profilePathForRole(cr.role, uname);
-      xml += `  <url><loc>${baseUrl}${path}</loc><lastmod>${date}</lastmod><priority>0.7</priority></url>\n`;
-    }
-
-    xml += `</urlset>`;
-
-    res.header('Content-Type', 'application/xml');
-    res.header('Cache-Control', 'public, max-age=3600, s-maxage=14400');
+    const xml = await getSectionSitemapXml('index');
+    res.header('Content-Type', 'application/xml; charset=utf-8');
+    res.header('Cache-Control', 'public, max-age=1800, s-maxage=7200');
     return res.send(xml);
   } catch (err: any) {
-    return res.status(500).send(`<!-- Error generating sitemap: ${err.message} -->`);
+    return res.status(500).send(`<!-- Error generating sitemap index: ${err.message} -->`);
   }
 });
+
+router.get(
+  [
+    '/sitemap-:section.xml',
+    '/seo/sitemap-:section.xml',
+  ],
+  async (req, res) => {
+    const section = String(req.params.section || '').toLowerCase();
+    if (section !== 'core' && section !== 'works' && section !== 'community' && section !== 'lore') {
+      return res.status(404).type('text/plain').send('Sitemap section not found');
+    }
+    try {
+      const xml = await getSectionSitemapXml(section);
+      res.header('Content-Type', 'application/xml; charset=utf-8');
+      res.header('Cache-Control', 'public, max-age=1800, s-maxage=7200');
+      return res.send(xml);
+    } catch (err: any) {
+      return res.status(500).send(`<!-- Error generating sitemap ${section}: ${err.message} -->`);
+    }
+  }
+);
+
+/**
+ * Pre-rendered SEO HTML Endpoint (used directly or via crawler routing)
+ * Route: GET /api/seo/render?path=/stories/123&lang=ar|en
+ */
+router.get('/seo/render', async (req, res) => {
+  try {
+    const targetPath = String(req.query.path || '/');
+    const lang = detectSeoLang(req.query);
+    const payload = await resolveSeoPagePayload(targetPath, lang);
+    const html = serializeSeoHtmlDocument(payload);
+    res.status(payload.statusCode);
+    res.header('Content-Type', 'text/html; charset=utf-8');
+    res.header('X-Robots-Tag', payload.robots);
+    res.header('Vary', 'User-Agent');
+    if (payload.statusCode === 200 && !payload.robots.includes('noindex')) {
+      res.header('Cache-Control', 'public, max-age=300, s-maxage=1800');
+    } else {
+      res.header('Cache-Control', 'no-store');
+    }
+    return res.send(html);
+  } catch (err: any) {
+    return res.status(500).type('text/html').send('<h1>SEO Render Error</h1>');
+  }
+});
+
+export async function crawlerSeoMiddleware(req: Request, res: Response, next: NextFunction) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return next();
+  }
+  const p = req.path || '/';
+  if (
+    p.startsWith('/api/') ||
+    p === '/robots.txt' ||
+    /^\/sitemap(?:-[a-z]+)?\.xml$/i.test(p) ||
+    p.startsWith('/assets/') ||
+    p === '/favicon.svg' ||
+    p === '/site.webmanifest'
+  ) {
+    return next();
+  }
+
+  const forceRender = req.query.__seo_render === '1';
+  if (!forceRender && !isSearchCrawler(req.headers['user-agent'])) {
+    return next();
+  }
+
+  try {
+    const lang = detectSeoLang(req.query);
+    const payload = await resolveSeoPagePayload(p, lang);
+    const html = serializeSeoHtmlDocument(payload);
+    res.status(payload.statusCode);
+    res.header('Content-Type', 'text/html; charset=utf-8');
+    res.header('X-Robots-Tag', payload.robots);
+    res.header('Vary', 'User-Agent');
+    if (payload.statusCode === 200 && !payload.robots.includes('noindex')) {
+      res.header('Cache-Control', 'public, max-age=300, s-maxage=1800');
+    } else {
+      res.header('Cache-Control', 'no-store');
+    }
+    return res.send(html);
+  } catch {
+    return next();
+  }
+}
 
 /**
  * Dynamic SVG Social Card Renderer (1200x630)

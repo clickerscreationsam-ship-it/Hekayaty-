@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'wouter';
+import { trackWriterProfileVisit } from '@/lib/analytics';
 import { motion } from 'framer-motion';
 import {
   BookOpen,
@@ -82,6 +83,7 @@ export default function PublicProfile() {
         setLoading(false);
 
         if (res?.profile?.id) {
+          trackWriterProfileVisit(res.profile.role, res.profile.username, res.profile.displayName);
           api
             .getUserVotingWins(res.profile.id)
             .then((winsRes) => {
@@ -177,6 +179,11 @@ export default function PublicProfile() {
   if (errorState !== 'none' || !profile) {
     return (
       <div className="min-h-[75vh] flex items-center justify-center px-4 font-arabic" dir="rtl">
+        <SEOHead
+          noIndex
+          title={errorState === 'hidden' ? 'ملف شخصي خاص' : 'تعذر العثور على الحساب'}
+          description="هذا الملف غير متاح للفهرسة العامة."
+        />
         <div className="max-w-md w-full rounded-3xl border border-[#D8C5A8] dark:border-[#C5A15B]/30 bg-[#FAF5ED] dark:bg-[#1B130D] p-8 text-center space-y-4 shadow-xl">
           <div className="w-16 h-16 mx-auto rounded-full bg-[#C5A15B]/15 border border-[#C5A15B]/40 flex items-center justify-center text-[#8C6B32] dark:text-[#E1C58B]">
             <Lock className="w-7 h-7" />
@@ -231,9 +238,50 @@ export default function PublicProfile() {
       translate="no"
     >
       <SEOHead
-        title={`${profile.displayName} (@${profile.username})`}
-        description={profile.bio || `الملف العام لـ ${profile.displayName} على منصة حكاياتي`}
+        title={`${profile.displayName} (@${profile.username}) — ${isPublisher ? 'دار نشر' : isWriter ? 'كاتب' : 'قارئ'}`}
+        description={
+          profile.bio ||
+          `${profile.displayName} على منصة حكاياتي. تصفح الأعمال المنشورة والمجموعات الأدبية.`
+        }
+        canonicalUrl={profile.profileUrl}
+        ogImage={profile.avatarUrl || profile.coverUrl}
+        ogImageAlt={profile.displayName}
         ogType="profile"
+        jsonLd={[
+          isPublisher
+            ? {
+                '@context': 'https://schema.org',
+                '@type': 'Organization',
+                name: profile.displayName,
+                url: `https://hekayaty.com${profile.profileUrl}`,
+                logo: profile.avatarUrl || profile.coverUrl || 'https://hekayaty.com/assets/og-cover.jpg',
+                description: profile.bio || undefined,
+              }
+            : {
+                '@context': 'https://schema.org',
+                '@type': 'Person',
+                name: profile.displayName,
+                alternateName: `@${profile.username}`,
+                url: `https://hekayaty.com${profile.profileUrl}`,
+                image: profile.avatarUrl || profile.coverUrl || 'https://hekayaty.com/assets/og-cover.jpg',
+                description: profile.bio || undefined,
+                jobTitle: isWriter ? 'Writer' : 'Reader',
+              },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
+              { '@type': 'ListItem', position: 2, name: 'المجتمع', item: 'https://hekayaty.com/community' },
+              {
+                '@type': 'ListItem',
+                position: 3,
+                name: profile.displayName,
+                item: `https://hekayaty.com${profile.profileUrl}`,
+              },
+            ],
+          },
+        ]}
       />
 
       {/* Cover Banner */}

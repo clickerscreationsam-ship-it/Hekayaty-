@@ -49,6 +49,7 @@ import { SeriesPlatformMgmtPanel } from '@/components/admin/SeriesPlatformMgmtPa
 import { SubscriptionsMgmtPanel } from '@/components/admin/SubscriptionsMgmtPanel';
 import { EngagementAnalyticsPanel } from '@/components/admin/EngagementAnalyticsPanel';
 import { HeroEventAdminPanel } from '@/components/admin/HeroEventAdminPanel';
+import { CarnivalTop10AdminPanel } from '@/components/admin/CarnivalTop10AdminPanel';
 import { EditPublicationModal } from '@/components/admin/EditPublicationModal';
 
 type AdminTab =
@@ -122,7 +123,7 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
     awards: [],
   });
   const [loading, setLoading] = React.useState(true);
-  const [eventSubTab, setEventSubTab] = React.useState<'events' | 'hero' | 'voting' | 'competitions' | 'awards'>('events');
+  const [eventSubTab, setEventSubTab] = React.useState<'events' | 'hero' | 'top10' | 'voting' | 'competitions' | 'awards'>('events');
 
   // Modals state
   const [showCreateEvent, setShowCreateEvent] = React.useState(false);
@@ -774,6 +775,18 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
         </button>
 
         <button
+          onClick={() => setEventSubTab('top10')}
+          className={`px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
+            eventSubTab === 'top10'
+              ? 'bg-gradient-to-r from-[#5A1224] via-[#C5A15B] to-[#E1C58B] text-black shadow-md'
+              : 'text-[#F5DFB0] bg-[#4E0D1E]/35 border border-[#C5A15B]/35 hover:bg-[#4E0D1E]/65'
+          }`}
+        >
+          <span>👑</span>
+          <span>أفضل 10 كتّاب (Top 10)</span>
+        </button>
+
+        <button
           onClick={() => setEventSubTab('events')}
           className={`px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
             eventSubTab === 'events'
@@ -832,6 +845,11 @@ function EventsMgmtPanel({ toast }: { toast: any }) {
       {/* ── TAB 0: GRAND HERO EVENT STUDIO ── */}
       {!loading && eventSubTab === 'hero' && (
         <HeroEventAdminPanel events={events} toast={toast} />
+      )}
+
+      {/* ── TAB 0.5: CARNIVAL TOP 10 WRITERS ANNOUNCEMENT ── */}
+      {!loading && eventSubTab === 'top10' && (
+        <CarnivalTop10AdminPanel toast={toast} onRefreshParent={refreshAll} />
       )}
 
       {/* ── TAB 1: EVENTS LIST ── */}

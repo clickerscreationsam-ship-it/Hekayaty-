@@ -15,8 +15,12 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useComics, useCharacters, useWorlds, useSeries, useStories } from '@/lib/hooks';
+import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 
 export default function Discover() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [selectedGenre, setSelectedGenre] = useState<string>('all');
   const { data: comics = [] } = useComics();
   const { data: characters = [] } = useCharacters();
@@ -54,7 +58,17 @@ export default function Discover() {
   ].slice(0, 3);
 
   return (
-    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic" dir="rtl">
+    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic" dir={isEn ? 'ltr' : 'rtl'}>
+      <SEOHead
+        title={isEn ? 'Discover Arabic Novels, Books & Worlds' : 'اكتشف الكتب والروايات والعوالم'}
+        description={
+          isEn
+            ? 'Search and explore Arabic novels, illustrated comics, series, characters, and fictional universes on Hekayaty.'
+            : 'ابحث واكتشف مئات الروايات العربية والقصص المصورة والسلاسل والشخصيات والعوالم الخيالية على منصة حكاياتي.'
+        }
+        canonicalUrl="/discover"
+        ogType="website"
+      />
       {/* Hero Banner */}
       <div className="mb-12 text-center max-w-3xl mx-auto space-y-4">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-deep-teal/10 dark:bg-antique-gold/10 border border-deep-teal/20 dark:border-antique-gold/30 text-deep-teal dark:text-antique-gold text-xs font-semibold mb-1">

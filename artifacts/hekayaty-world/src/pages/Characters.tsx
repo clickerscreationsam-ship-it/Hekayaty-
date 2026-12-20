@@ -4,10 +4,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'wouter';
 import { Search, Shield, Sparkles, Globe, ChevronLeft, Zap, Trophy, SlidersHorizontal, LayoutGrid, Layers, Eye } from 'lucide-react';
 import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 import { LegendaryCharacterCard, getCharacterRarity } from '@/components/characters/LegendaryCharacterCard';
 import type { Character } from '@/types';
 
 export default function Characters() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [alignmentFilter, setAlignmentFilter] = useState<'all' | 'hero' | 'villain' | 'antihero' | 'neutral'>('all');
   const [worldFilter, setWorldFilter] = useState<string>('all');
   const [rarityFilter, setRarityFilter] = useState<string>('all');
@@ -63,9 +66,13 @@ export default function Characters() {
   return (
     <div className="relative min-h-screen text-white font-arabic notranslate overflow-hidden bg-[#070B12]" dir="rtl" translate="no">
       <SEOHead
-        title="موسوعة وبطاقات الشخصيات الأسطورية | عالم حكاياتي"
-        description="استكشف سجل الأبطال والشخصيات والكيانات الأسطورية في عوالم حكاياتي مع بطاقات تداول أسطورية تفاعلية ومؤشرات قوة شاملة."
-        canonicalUrl="https://hekayaty.com/characters"
+        title={isEn ? 'Fictional Characters Directory' : 'سجل الأبطال والشخصيات الخيالية'}
+        description={
+          isEn
+            ? 'Explore original heroes, villains, and fictional characters from the literary worlds of Hekayaty.'
+            : 'تعرّف على شخصيات وأبطال العوالم القصصية في حكاياتي، قدراتهم، انتماءاتهم، وتاريخهم في الأكوان الأدبية.'
+        }
+        canonicalUrl="/characters"
         ogType="website"
       />
 

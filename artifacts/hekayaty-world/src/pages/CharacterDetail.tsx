@@ -284,18 +284,32 @@ export default function CharacterDetail() {
   return (
     <div className="relative min-h-screen py-8 px-4 sm:px-6 lg:px-8 max-w-[1440px] mx-auto font-arabic notranslate text-white overflow-hidden" dir="rtl" translate="no">
       <SEOHead
-        title={`${character.nameAr} (${character.aliasAr || character.nameEn}) | بطاقة البطل وسجل القوة`}
-        description={character.bioAr || `سجل شخصية ${character.nameAr} في الأكوان القصصية`}
+        title={`${character.nameAr} (${character.aliasAr || character.nameEn}) | سجل الأبطال`}
+        description={character.bioAr || `سجل شخصية ${character.nameAr} في الأكوان القصصية على حكاياتي`}
+        canonicalUrl={`/characters/${character.id}`}
         ogImage={character.image}
+        ogImageAlt={character.nameAr}
         ogType="profile"
-        jsonLd={{
-          '@context': 'https://schema.org',
-          '@type': 'Person',
-          name: character.nameAr,
-          alternateName: character.aliasAr,
-          image: character.image,
-          description: character.bioAr,
-        }}
+        jsonLd={[
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Person',
+            name: character.nameAr,
+            alternateName: character.aliasAr || character.nameEn || undefined,
+            image: character.image,
+            description: character.bioAr,
+            url: `https://hekayaty.com/characters/${character.id}`,
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
+              { '@type': 'ListItem', position: 2, name: 'الشخصيات', item: 'https://hekayaty.com/characters' },
+              { '@type': 'ListItem', position: 3, name: character.nameAr, item: `https://hekayaty.com/characters/${character.id}` },
+            ],
+          },
+        ]}
       />
 
       <SocialShareModal

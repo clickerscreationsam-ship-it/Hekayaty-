@@ -44,6 +44,12 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set, get) => {
   const initialPrefs = typeof window !== 'undefined' ? storage.getPreferences() : { language: 'ar' as const, theme: 'light' as const };
+  const urlLangParam =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('lang')?.toLowerCase()
+      : null;
+  const initialLanguage: 'en' | 'ar' =
+    urlLangParam === 'en' ? 'en' : urlLangParam === 'ar' ? 'ar' : initialPrefs.language || 'ar';
   const initialProgress = typeof window !== 'undefined' ? storage.getReadingProgress() : [];
   const initialCollections = typeof window !== 'undefined' ? storage.getCollections() : [];
   const initialFavorites = typeof window !== 'undefined' ? storage.getFavorites() : [];
@@ -61,7 +67,7 @@ export const useAppStore = create<AppState>((set, get) => {
   return {
     searchOpen: false,
     notificationsOpen: false,
-    language: initialPrefs.language || 'ar',
+    language: initialLanguage,
     theme: initialPrefs.theme || 'light',
     readingProgress: initialProgress,
     collections: initialCollections,

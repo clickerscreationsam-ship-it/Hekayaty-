@@ -39,7 +39,11 @@ export default function MySeriesLibrary() {
 
   return (
     <div className="min-h-screen bg-[#070B14] text-white font-arabic notranslate" dir="rtl" translate="no">
-      <SEOHead title="مكتبة سلاسلي ومتابعاتي | حكاياتي" description="سجل قراءاتك، السلاسل التي تتابعها، ونسبة تقدمك في الفصول والمواسم." />
+      <SEOHead
+        noIndex
+        title="مكتبة سلاسلي ومتابعاتي | حكاياتي"
+        description="سجل قراءاتك، السلاسل التي تتابعها، ونسبة تقدمك في الفصول والمواسم."
+      />
 
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
         {/* Header */}

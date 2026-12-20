@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRoute, Link } from 'wouter';
+import { trackBookPageVisit } from '@/lib/analytics';
 import { useStory, useCharacters, useWorlds } from '@/lib/hooks';
 import {
   BookOpen,
@@ -32,9 +33,16 @@ export default function StoryDetail() {
   const { toast } = useToast();
   const { addToFavorites, isInFavorites, removeFromFavorites } = useAppStore();
 
+  useEffect(() => {
+    if (story?.id && story?.titleAr) {
+      trackBookPageVisit('story', story.id, story.titleAr);
+    }
+  }, [story?.id, story?.titleAr]);
+
   if (!story) {
     return (
       <div className="min-h-screen py-20 px-4 text-center font-arabic" dir="rtl">
+        <SEOHead noIndex title="القصة غير موجودة" description="القصة المطلوبة غير متاحة." />
         <h2 className="text-2xl font-bold text-foreground mb-2">القصة غير موجودة</h2>
         <p className="text-sm text-foreground/50 mb-6">ربما تم حذفها أو أن الرابط غير دقيق.</p>
         <Link
@@ -74,28 +82,48 @@ export default function StoryDetail() {
   return (
     <div className="min-h-screen py-8 px-4 sm:px-6 lg:px-8 max-w-[900px] mx-auto font-arabic notranslate" dir="rtl" translate="no">
       <SEOHead
-        title={story.titleAr}
-        description={story.synopsisAr || story.content?.slice(0, 160)}
+        title={`${story.titleAr} — ${story.authorAr || story.author || 'حكاياتي'}`}
+        description={
+          story.synopsisAr ||
+          story.content?.slice(0, 158) ||
+          `اقرأ رواية ${story.titleAr} للكاتب ${story.authorAr || story.author || 'حكاياتي'} على منصة حكاياتي.`
+        }
+        keywords={[...(story.genresAr || story.genres || []), story.titleAr, 'روايات عربية', 'حكاياتي']}
+        canonicalUrl={`/stories/${story.id}`}
         ogImage={story.coverImage}
+        ogImageAlt={`${story.titleAr} - ${story.authorAr || story.author || 'حكاياتي'}`}
         ogType="book"
         author={story.authorAr || story.author}
-        jsonLd={{
-          '@context': 'https://schema.org',
-          '@type': 'Book',
-          name: story.titleAr,
-          headline: story.titleAr,
-          author: {
-            '@type': 'Person',
-            name: story.authorAr || story.author || 'فريق حكاياتي',
+        jsonLd={[
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Book',
+            name: story.titleAr,
+            headline: story.titleAr,
+            url: `https://hekayaty.com/stories/${story.id}`,
+            author: {
+              '@type': 'Person',
+              name: story.authorAr || story.author || 'فريق حكاياتي',
+            },
+            image: story.coverImage,
+            description: story.synopsisAr,
+            genre: story.genresAr || story.genres || undefined,
+            inLanguage: 'ar',
+            publisher: {
+              '@type': 'Organization',
+              name: 'حكاياتي | HEKAYATY',
+            },
           },
-          image: story.coverImage,
-          description: story.synopsisAr,
-          inLanguage: 'ar',
-          publisher: {
-            '@type': 'Organization',
-            name: 'حكاياتي | HEKAYATY',
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
+              { '@type': 'ListItem', position: 2, name: 'الروايات والقصص', item: 'https://hekayaty.com/stories' },
+              { '@type': 'ListItem', position: 3, name: story.titleAr, item: `https://hekayaty.com/stories/${story.id}` },
+            ],
           },
-        }}
+        ]}
       />
 
       <SocialShareModal
@@ -204,10 +232,13 @@ export default function StoryDetail() {
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
             <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-foreground/60">
-              <span className="flex items-center gap-1.5 font-semibold text-foreground/80">
+              <Link
+                href={`/community?tab=directory&q=${encodeURIComponent(story.authorAr || story.author || 'فريق حكاياتي')}`}
+                className="flex items-center gap-1.5 font-semibold text-foreground/80 hover:text-deep-teal dark:hover:text-antique-gold transition-colors underline decoration-dotted underline-offset-4"
+              >
                 <User className="w-4 h-4 text-deep-teal dark:text-antique-gold" />
-                بقلم: {story.authorAr || 'فريق حكاياتي'}
-              </span>
+                <span>بقلم: {story.authorAr || 'فريق حكاياتي'}</span>
+              </Link>
               <span>•</span>
               <span className="flex items-center gap-1.5">
                 <Clock className="w-4 h-4 text-deep-teal dark:text-antique-gold" />

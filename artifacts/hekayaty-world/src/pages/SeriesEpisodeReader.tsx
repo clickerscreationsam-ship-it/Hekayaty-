@@ -98,6 +98,7 @@ export default function SeriesEpisodeReader() {
       translate="no"
     >
       <SEOHead
+        noIndex
         title={`${episode.title_ar} | ${series.title_ar}`}
         description={episode.short_description_ar || episode.content_ar?.slice(0, 150)}
         ogImage={episode.cover_image_url}

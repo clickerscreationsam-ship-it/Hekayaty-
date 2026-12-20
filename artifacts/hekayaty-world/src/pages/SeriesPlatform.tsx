@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'wouter';
 import { motion } from 'framer-motion';
 import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 import { api } from '@/lib/api';
 import {
   Layers,
@@ -21,6 +22,8 @@ import {
 } from 'lucide-react';
 
 export default function SeriesPlatform() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [seriesList, setSeriesList] = useState<any[]>([]);
   const [collections, setCollections] = useState<any | null>(null);
   const [featuredHero, setFeaturedHero] = useState<any | null>(null);
@@ -59,10 +62,15 @@ export default function SeriesPlatform() {
   });
 
   return (
-    <div className="min-h-screen bg-[#070B14] text-white font-arabic notranslate relative overflow-hidden" dir="rtl" translate="no">
+    <div className="min-h-screen bg-[#070B14] text-white font-arabic notranslate relative overflow-hidden" dir={isEn ? 'ltr' : 'rtl'} translate="no">
       <SEOHead
-        title="سلاسل حكاياتي | ملاحم الروايات والقصص المصورة المتسلسلة"
-        description="استكشف سلاسل حكاياتي الأصلية، مواسم الروايات الفانتازية، وأعداد الكوميكس المصورة بمواسم ومجلدات وفصول متسلسلة."
+        title={isEn ? 'Serialized Arabic Novels & Comic Series' : 'سلاسل حكاياتي — روايات وكوميكس متسلسلة'}
+        description={
+          isEn
+            ? 'Follow ongoing Arabic book series, episodic novels, and serialized graphic stories on Hekayaty.'
+            : 'تابع سلاسل حكاياتي الأصلية والحلقات الأسبوعية والفصول المتجددة للروايات والقصص المصورة العربية.'
+        }
+        canonicalUrl="/series"
         ogType="website"
       />
 

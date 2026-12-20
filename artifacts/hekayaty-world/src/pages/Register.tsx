@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { AuthLayout } from '@/components/auth/AuthLayout';
+import { SEOHead } from '@/components/common/SEOHead';
+import { trackRegistrationConversion } from '@/lib/analytics';
 
 type Role = 'reader' | 'writer' | 'publishing_house';
 
@@ -129,6 +131,7 @@ export default function Register() {
 
     const res = await register({ email: email.trim(), password, displayName: displayName.trim(), role });
     if (res.success) {
+      trackRegistrationConversion(role);
       // Store new-user flag for welcome screen
       localStorage.setItem('hekayaty_new_user', 'true');
       setLocation('/welcome-aboard');
@@ -186,6 +189,7 @@ export default function Register() {
 
   return (
     <AuthLayout>
+      <SEOHead noIndex title="إنشاء حساب جديد | حكاياتي" description="انضم إلى منصة حكاياتي." />
       <div className="p-7 sm:p-9 rounded-3xl border border-white/10 shadow-2xl backdrop-blur-md bg-midnight-navy/60">
         {/* Header */}
         <div className="text-center mb-6">

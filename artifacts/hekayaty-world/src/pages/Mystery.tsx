@@ -2,10 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'wouter';
 import { motion } from 'framer-motion';
 import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 import { api } from '@/lib/api';
 import { Key, Sparkles, Clock, Calendar, Search, BookOpen, ArrowUpRight, Flame, Shield, ChevronLeft } from 'lucide-react';
 
 export default function Mystery() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [episodes, setEpisodes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -37,9 +40,13 @@ export default function Mystery() {
   return (
     <div className="min-h-screen bg-[#070B14] text-white font-arabic notranslate relative overflow-hidden" dir="rtl" translate="no">
       <SEOHead
-        title="لغز حكاياتي اليومي | Mystery of Hekayaty"
-        description="سلسلة ألغاز يومية مشوقة في عوالم حكاياتي، كل يوم حلقة جديدة تكشف سراً غامضاً جديداً."
-        canonicalUrl="https://hekayaty.com/mystery"
+        title={isEn ? 'Hekayaty Mystery Interactive Challenges' : 'لغز حكاياتي اليومي | تحديات تفاعلية'}
+        description={
+          isEn
+            ? 'Solve literary clues and interactive mystery episodes on Hekayaty.'
+            : 'اختبر ذكاءك الأدبي في ألغاز حكاياتي وحلقات التحقيق التفاعلية.'
+        }
+        canonicalUrl="/mystery"
         ogType="website"
       />
 

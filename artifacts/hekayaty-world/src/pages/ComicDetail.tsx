@@ -187,28 +187,45 @@ export default function ComicDetail() {
       {comic && (
         <>
           <SEOHead
-            title={titleAr}
-            description={synopsisAr || `كوميكس ${titleAr} - ${seriesName}`}
+            title={`${titleAr} | قصص مصورة`}
+            description={synopsisAr || `اقرأ القصة المصورة ${titleAr} - ${seriesName} على حكاياتي.`}
+            keywords={[...(comic.genresAr || comic.genres || []), titleAr, 'كوميكس عربي', 'حكاياتي']}
+            canonicalUrl={`/comics/${comic.id}`}
             ogImage={comic.coverImage}
+            ogImageAlt={`${titleAr} - ${(comic as any).writer || 'حكاياتي'}`}
             ogType="book"
             author={(comic as any).writer || 'فريق حكاياتي'}
-            jsonLd={{
-              '@context': 'https://schema.org',
-              '@type': 'Book',
-              name: titleAr,
-              headline: titleAr,
-              image: comic.coverImage,
-              description: synopsisAr,
-              inLanguage: 'ar',
-              author: {
-                '@type': 'Person',
-                name: (comic as any).writer || 'فريق حكاياتي',
+            jsonLd={[
+              {
+                '@context': 'https://schema.org',
+                '@type': 'Book',
+                bookFormat: 'GraphicNovel',
+                name: titleAr,
+                headline: titleAr,
+                url: `https://hekayaty.com/comics/${comic.id}`,
+                image: comic.coverImage,
+                description: synopsisAr,
+                genre: comic.genresAr || comic.genres || undefined,
+                inLanguage: 'ar',
+                author: {
+                  '@type': 'Person',
+                  name: (comic as any).writer || 'فريق حكاياتي',
+                },
+                publisher: {
+                  '@type': 'Organization',
+                  name: 'حكاياتي | HEKAYATY',
+                },
               },
-              publisher: {
-                '@type': 'Organization',
-                name: 'حكاياتي | HEKAYATY',
+              {
+                '@context': 'https://schema.org',
+                '@type': 'BreadcrumbList',
+                itemListElement: [
+                  { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
+                  { '@type': 'ListItem', position: 2, name: 'القصص المصورة', item: 'https://hekayaty.com/comics' },
+                  { '@type': 'ListItem', position: 3, name: titleAr, item: `https://hekayaty.com/comics/${comic.id}` },
+                ],
               },
-            }}
+            ]}
           />
           <SocialShareModal
             isOpen={shareOpen}

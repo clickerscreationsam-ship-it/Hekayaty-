@@ -34,6 +34,7 @@ export default function WorldDetail() {
   if (!world) {
     return (
       <div className="min-h-screen py-20 px-4 text-center font-arabic" dir="rtl">
+        <SEOHead noIndex title="العالم غير موجود" description="العالم المطلوب غير متاح." />
         <h2 className="text-2xl font-bold text-[#2A1F17] dark:text-white mb-2">العالم غير موجود</h2>
         <p className="text-sm text-[#604735] dark:text-zinc-400 mb-6">ربما تم تغيير الاسم أو أن المعرف غير دقيق.</p>
         <Link
@@ -68,8 +69,30 @@ export default function WorldDetail() {
         title={`عالم ${world.nameAr}`}
         description={world.descriptionAr || `تعرف على عالم ${world.nameAr} ومناخه وسكانه في كون حكاياتي`}
         ogImage={world.image}
+        ogImageAlt={`عالم ${world.nameAr}`}
         canonicalUrl={`/worlds/${world.id}`}
         ogType="article"
+        jsonLd={[
+          {
+            '@context': 'https://schema.org',
+            '@type': 'CreativeWork',
+            name: world.nameAr,
+            alternateName: world.nameEn || undefined,
+            description: world.descriptionAr,
+            image: world.image,
+            url: `https://hekayaty.com/worlds/${world.id}`,
+            inLanguage: 'ar',
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
+              { '@type': 'ListItem', position: 2, name: 'الأكوان والعوالم', item: 'https://hekayaty.com/worlds' },
+              { '@type': 'ListItem', position: 3, name: world.nameAr, item: `https://hekayaty.com/worlds/${world.id}` },
+            ],
+          },
+        ]}
       />
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-[#604735] dark:text-zinc-400 mb-6">

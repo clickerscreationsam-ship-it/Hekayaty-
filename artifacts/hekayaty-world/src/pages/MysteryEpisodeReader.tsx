@@ -81,6 +81,7 @@ export default function MysteryEpisodeReader() {
   return (
     <div className="min-h-screen bg-[#070B14] text-white font-arabic notranslate relative" dir="rtl" translate="no">
       <SEOHead
+        noIndex
         title={`${episode.title_ar} | لغز حكاياتي اليومي`}
         description={episode.short_description_ar || episode.content_ar?.slice(0, 150)}
         ogImage={episode.cover_image_url}

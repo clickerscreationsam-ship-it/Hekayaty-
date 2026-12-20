@@ -3,6 +3,7 @@ import { useStories, useCharacters, useWorlds } from '@/lib/hooks';
 import { motion } from 'framer-motion';
 import { Link } from 'wouter';
 import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 import {
   BookOpen,
   Search,
@@ -16,6 +17,8 @@ import {
 } from 'lucide-react';
 
 export default function Stories() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [classificationFilter, setClassificationFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const { data: stories = [] } = useStories();
@@ -36,10 +39,14 @@ export default function Stories() {
   });
 
   return (
-    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic notranslate" dir="rtl" translate="no">
+    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic notranslate" dir={isEn ? 'ltr' : 'rtl'} translate="no">
       <SEOHead
-        title="مكتبة القصص والمرويات الأدبية"
-        description="اقرأ أحدث القصص الأدبية، المرويات الخيالية، والروايات المصورة المكتوبة بقلم نخبة مبدعي حكاياتي."
+        title={isEn ? 'Arabic Novels & Short Stories Online' : 'روايات وقصص عربية أونلاين'}
+        description={
+          isEn
+            ? 'Read Arabic novels and original stories online across fantasy, mystery, sci-fi, and contemporary fiction on Hekayaty.'
+            : 'اقرأ أحدث الروايات العربية وقصص الفانتازيا والخيال العلمي والغموض أونلاين بأقلام كتّاب عرب مبدعين على حكاياتي.'
+        }
         canonicalUrl="/stories"
         ogType="website"
       />

@@ -70,9 +70,16 @@ export function Navbar() {
     { name: 'الشخصيات', path: '/characters' },
     { name: 'الاشتراكات', path: '/subscribe', badge: 'بلس' },
     { name: 'حكاياتي المختارة', path: '/selected', badge: 'مختارة' },
+    { name: 'من نحن', path: '/about-us' },
   ];
 
   const universeItems = [
+    {
+      title: 'من نحن — حكاية حكاياتي',
+      desc: 'قصة الحلم، المؤسسون، والرؤية المستقبلية',
+      path: '/about-us',
+      icon: Sparkles,
+    },
     {
       title: 'سلاسل ومواسم حكاياتي',
       desc: 'سلاسل الروايات والكوميكس بمواسم وفصول متتابعة',

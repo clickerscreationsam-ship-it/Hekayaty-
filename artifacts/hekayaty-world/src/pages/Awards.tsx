@@ -2,8 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
+import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 
 export default function Awards() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [events, setEvents] = useState<any[]>([]);
   const [allAwards, setAllAwards] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,7 +48,17 @@ export default function Awards() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0E131F] text-white font-arabic" dir="rtl">
+    <div className="min-h-screen bg-[#0E131F] text-white font-arabic" dir={isEn ? 'ltr' : 'rtl'}>
+      <SEOHead
+        title={isEn ? 'Hekayaty Literary Awards & Honors' : 'جوائز وشهادات حكاياتي للأدب والإبداع'}
+        description={
+          isEn
+            ? 'Honoring distinguished Arabic authors, novels, and publishers on Hekayaty.'
+            : 'تكريم الأعمال الأدبية المتميزة والكتّاب ودور النشر الفائزة بجوائز حكاياتي.'
+        }
+        canonicalUrl="/awards"
+        ogType="website"
+      />
       {/* Hero */}
       <div className="relative bg-gradient-to-b from-[#C5A15B]/20 to-[#0E131F] border-b border-[#C5A15B]/20 py-20 px-6 text-center">
         <div className="text-6xl mb-4">🏆</div>

@@ -4,8 +4,11 @@ import { motion } from 'framer-motion';
 import { Link } from 'wouter';
 import { Newspaper, Calendar, ChevronLeft, Search, Tag, Sparkles } from 'lucide-react';
 import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 
 export default function News() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const { data: newsArticles = [] } = useNews();
@@ -33,8 +36,12 @@ export default function News() {
   return (
     <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic notranslate" dir="rtl" translate="no">
       <SEOHead
-        title="أخبار وإعلانات منصة حكاياتي"
-        description="تابع آخر أخبار الإصدارات، فعاليات المجتمع، وتحديثات ملحمة حكاياتي الرسمية."
+        title={isEn ? 'Hekayaty News & Literary Releases' : 'أخبار حكاياتي وإصدارات الكتب والفعاليات'}
+        description={
+          isEn
+            ? 'Latest announcements, book release news, and festival updates from Hekayaty.'
+            : 'تابع أحدث أخبار منصة حكاياتي، الإصدارات الأدبية الجديدة، ومستجدات الكرنفال والمسابقات.'
+        }
         canonicalUrl="/news"
         ogType="website"
       />

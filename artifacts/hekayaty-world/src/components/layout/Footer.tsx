@@ -206,6 +206,12 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/about-us" className="hover:text-[#087C7B] dark:hover:text-[#E1C58B] transition-colors flex items-center gap-1.5 font-bold">
+                  <ChevronLeft className="w-3.5 h-3.5 text-[#087C7B]/60 dark:text-[#C5A15B]/60" />
+                  <span>من نحن (حكاية حكاياتي)</span>
+                </Link>
+              </li>
+              <li>
                 <Link href="/editorial" className="text-zinc-500 hover:text-zinc-400 transition-colors flex items-center gap-1.5 text-xs">
                   <ChevronLeft className="w-3.5 h-3.5 text-zinc-400" />
                   <span>لوحة التحرير الداخلية</span>

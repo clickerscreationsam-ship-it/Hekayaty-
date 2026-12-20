@@ -153,8 +153,32 @@ export default function EventDetail() {
       <SEOHead
         title={`${event.title_ar} | كرنفالات وفعاليات حكاياتي`}
         description={event.description_ar || 'كرنفال وفعالية ثقافية حية ومسابقات وجوائز في منصة حكاياتي.'}
-        canonicalUrl={`https://hekayaty.com/events/${slug}`}
+        canonicalUrl={`/events/${slug}`}
+        ogImage={event.image_url}
+        ogImageAlt={event.title_ar}
         ogType="article"
+        jsonLd={[
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Event',
+            name: event.title_ar,
+            description: event.description_ar,
+            image: event.image_url,
+            url: `https://hekayaty.com/events/${slug}`,
+            startDate: event.start_date || undefined,
+            endDate: event.end_date || undefined,
+            organizer: { '@type': 'Organization', name: 'Hekayaty', url: 'https://hekayaty.com/' },
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
+              { '@type': 'ListItem', position: 2, name: 'الفعاليات', item: 'https://hekayaty.com/events' },
+              { '@type': 'ListItem', position: 3, name: event.title_ar, item: `https://hekayaty.com/events/${slug}` },
+            ],
+          },
+        ]}
       />
 
       {/* Atmospheric Celebration Glow */}

@@ -4,6 +4,7 @@ import { Link } from 'wouter';
 import { SEOHead } from '@/components/common/SEOHead';
 import { CinematicEventBanner } from '@/components/common/CinematicEventBanner';
 import { GrandCarnivalHero } from '@/components/common/GrandCarnivalHero';
+import { HomeCarnivalTop10Section } from '@/components/common/HomeCarnivalTop10Section';
 import { DailyMysterySection } from '@/components/common/DailyMysterySection';
 import { HekayatySeriesSection } from '@/components/common/HekayatySeriesSection';
 import { HomeVotingTopWritersSection } from '@/components/common/HomeVotingTopWritersSection';
@@ -44,7 +45,8 @@ import magicLibraryBg from '@assets/generated_images/magic_library_clouds.png';
 import heroCharactersImg from '@assets/generated_images/hero_characters.png';
 
 export default function Home() {
-  const { readingProgress } = useAppStore();
+  const { readingProgress, language } = useAppStore();
+  const isEn = language === 'en';
   const { data: comics = [] } = useComics();
   const { data: characters = [] } = useCharacters();
   const { data: worlds = [] } = useWorlds();
@@ -114,13 +116,71 @@ export default function Home() {
   const lastReadProgress = readingProgress.length > 0 ? readingProgress[0] : null;
   const lastReadComic = lastReadProgress ? comics.find((c) => c.id === lastReadProgress.comicId) : null;
 
+  const homeJsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: isEn ? 'Hekayaty' : 'حكاياتي | HEKAYATY',
+      url: 'https://hekayaty.com/',
+      logo: 'https://hekayaty.com/favicon.svg',
+      sameAs: [
+        'https://www.facebook.com/share/1CynVnhFwJ/',
+        'https://www.instagram.com/hekayaty3949',
+        'https://www.tiktok.com/@hekayaty0',
+        'https://x.com/hekayatyn6',
+        'https://www.threads.com/@hekayaty3949',
+      ],
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: isEn ? 'Hekayaty' : 'حكاياتي',
+      url: 'https://hekayaty.com/',
+      inLanguage: isEn ? 'en' : 'ar',
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: 'https://hekayaty.com/discover?q={search_term_string}',
+        'query-input': 'required name=search_term_string',
+      },
+    },
+  ];
+
   return (
-    <div className="w-full overflow-hidden font-arabic notranslate" dir="rtl" translate="no">
+    <div className="w-full overflow-hidden font-arabic notranslate" dir={isEn ? 'ltr' : 'rtl'} translate="no">
       <SEOHead
-        title="الرئيسية | عوالم خيالية لا تنتهي"
-        description="الوجهة الترفيهية الأدبية الأولى لاكتشاف وقراءة أضخم الأكوان القصصية العربية المترابطة، الروايات، والكوميكس الأصلي بمؤثرات وتجربة قراءة غامرة."
-        canonicalUrl="https://hekayaty.com/"
+        exactTitle
+        title={
+          isEn
+            ? 'Hekayaty | Discover Arabic Books, Novels & Writers'
+            : 'حكاياتي | اكتشف الروايات والكتب والكتّاب العرب'
+        }
+        description={
+          isEn
+            ? 'Discover Arabic books, novels, writers, and original stories on Hekayaty. Explore new literary worlds, connect with writers, and discover your next favorite story.'
+            : 'اكتشف الروايات والكتب العربية والكتّاب والأعمال الأصلية على حكاياتي. استكشف عوالم أدبية جديدة، وتعرّف على الكتّاب، واعثر على حكايتك القادمة.'
+        }
+        keywords={
+          isEn
+            ? [
+                'Arabic Books Online',
+                'Read Arabic Novels Online',
+                'Arabic Reading Platform',
+                'Discover Arabic Writers',
+                'Arabic Storytelling Platform',
+              ]
+            : [
+                'حكاياتي',
+                'روايات عربية',
+                'قراءة روايات أونلاين',
+                'كتب عربية',
+                'منصة قراءة عربية',
+                'منصة للكتّاب',
+                'قصص أصلية',
+              ]
+        }
+        canonicalUrl="/"
         ogType="website"
+        jsonLd={homeJsonLd}
       />
       {/* 1. CINEMATIC HERO SECTION (Normal Hero Always Visible + Optional Compact Event Card) */}
       <section className="relative min-h-[calc(100vh-5rem)] flex items-center justify-center overflow-hidden py-10 sm:py-16 lg:py-20">
@@ -131,6 +191,8 @@ export default function Home() {
           <img
             src={magicLibraryBg}
             alt="مملكة الكتب السحرية فوق السحاب"
+            fetchPriority="high"
+            decoding="async"
             className="w-full h-full object-contain sm:object-cover object-top"
           />
           {/* Subtle bottom gradient to blend seamlessly into the content */}
@@ -243,6 +305,9 @@ export default function Home() {
         <CinematicEventBanner events={activeEvents} />
       )}
 
+      {/* 1.6 OFFICIAL HEKAYATY CARNIVAL TOP 10 WRITERS ANNOUNCEMENT (visible only when published by Admin) */}
+      <HomeCarnivalTop10Section />
+
       {/* 1.7 DEDICATED HEKAYATY SERIES SECTION */}
       <HekayatySeriesSection />
 
@@ -266,6 +331,8 @@ export default function Home() {
               <img
                 src={lastReadComic.coverImage}
                 alt={lastReadComic.titleAr}
+                loading="lazy"
+                decoding="async"
                 className="w-12 h-16 object-cover rounded-lg border border-[#D8C5A8] dark:border-white/10 shrink-0"
               />
               <div>
@@ -301,6 +368,8 @@ export default function Home() {
                   <img
                     src={featuredComic.coverImage}
                     alt={featuredComic.titleAr}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                   />
                   <div className="absolute top-3.5 right-3.5 px-3 py-1 rounded-full text-xs font-bold bg-[#087C7B] dark:bg-[#C5A15B] text-[#F7F1E6] dark:text-[#111C2B] shadow-md">
@@ -401,6 +470,8 @@ export default function Home() {
                     <img
                       src={comic.coverImage || '/assets/generated_images/comic_1.jpg'}
                       alt={comic.titleAr}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                     <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EFE5D4]/90 dark:bg-black/70 backdrop-blur-md text-[#087C7B] dark:text-[#E1C58B] border border-[#D8C5A8] dark:border-transparent">
@@ -468,6 +539,8 @@ export default function Home() {
                       <img
                         src={s.coverImage || '/assets/generated_images/comic_1.jpg'}
                         alt={s.titleAr}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent opacity-60 pointer-events-none" />
@@ -547,6 +620,8 @@ export default function Home() {
                       <img
                         src={comic.coverImage}
                         alt={comic.titleAr}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                       />
                     </div>
@@ -613,6 +688,8 @@ export default function Home() {
                     <img
                       src={charImg}
                       alt={charName}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = '/assets/generated_images/zayed.jpg';
@@ -692,6 +769,8 @@ export default function Home() {
                 <img
                   src={world.image}
                   alt={world.nameAr}
+                  loading="lazy"
+                  decoding="async"
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#111C2B] via-[#111C2B]/50 to-transparent" />
@@ -825,6 +904,8 @@ export default function Home() {
                     <img
                       src={news.image}
                       alt={news.titleAr}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                   </div>
@@ -847,6 +928,49 @@ export default function Home() {
             ))}
           </div>
         )}
+      </section>
+
+      {/* 11.5 LITERARY PORTALS & CRAWLABLE INTERNAL LINKS */}
+      <section className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="rounded-3xl border border-[#D8C5A8] dark:border-white/10 bg-[#FAF4E8]/80 dark:bg-[#0D1322]/70 p-6 sm:p-10 space-y-6">
+          <div className="max-w-3xl space-y-2">
+            <h2 className="text-xl sm:text-3xl font-bold text-[#2A1F17] dark:text-[#E1C58B]">
+              {isEn
+                ? 'Explore Hekayaty — Books, Novels, Writers & Original Universes'
+                : 'استكشف منظومة حكاياتي للروايات والكتب والكتّاب العرب'}
+            </h2>
+            <p className="text-sm text-[#604735] dark:text-zinc-300 leading-relaxed">
+              {isEn
+                ? 'Hekayaty is an Arabic-first literary and storytelling platform connecting readers with Arabic novels, graphic stories, emerging authors, publishing houses, and original creative worlds.'
+                : 'حكاياتي منصة عربية شاملة تجمع القراء بالروايات والكتب العربية، القصص المصورة، السلاسل المتجددة، الكتّاب العرب، ودور النشر، وتفتح نافذة على عوالم قصصية وأعمال أصلية مترابطة.'}
+            </p>
+          </div>
+          <nav
+            aria-label={isEn ? 'Literary Directories' : 'بوابات المحتوى الأدبي'}
+            className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3"
+          >
+            {[
+              { href: '/stories', ar: 'الروايات والقصص العربية', en: 'Arabic Novels & Stories' },
+              { href: '/comics', ar: 'القصص المصورة والكوميكس', en: 'Arabic Comics' },
+              { href: '/series', ar: 'سلاسل حكاياتي المتسلسلة', en: 'Serialized Story Series' },
+              { href: '/selected', ar: 'حكاياتي المختارة للنشر', en: 'Hekayaty Selected Books' },
+              { href: '/community', ar: 'الكتّاب ودور النشر', en: 'Writers & Publishers' },
+              { href: '/worlds', ar: 'العوالم والأكوان الخيالية', en: 'Fictional Worlds' },
+              { href: '/characters', ar: 'سجل الأبطال والشخصيات', en: 'Characters Directory' },
+              { href: '/discover', ar: 'البحث واكتشاف الكتب', en: 'Discover Catalog' },
+              { href: '/carnival/top-10', ar: 'نتائج أفضل 10 كتّاب', en: 'Carnival Top 10 Writers' },
+              { href: '/about-us', ar: 'عن حكاياتي وقصتنا', en: 'About Hekayaty' },
+            ].map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="px-4 py-3 rounded-xl bg-white/70 dark:bg-white/5 border border-[#D8C5A8]/80 dark:border-white/10 text-xs sm:text-sm font-semibold text-[#2A1F17] dark:text-zinc-200 hover:border-[#087C7B] dark:hover:border-[#C5A15B] hover:text-[#087C7B] dark:hover:text-[#E1C58B] transition-all text-center"
+              >
+                {isEn ? item.en : item.ar}
+              </Link>
+            ))}
+          </nav>
+        </div>
       </section>
 
       {/* 12. COMMUNITY & CREATOR CTA */}

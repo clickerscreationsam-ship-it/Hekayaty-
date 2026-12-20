@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { api } from '@/lib/api';
+import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 
 const STATUS_LABELS: Record<string, string> = {
   active: 'نشط',
@@ -31,6 +33,8 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export default function Events() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [events, setEvents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>('all');
@@ -54,7 +58,17 @@ export default function Events() {
   const completed = filtered.filter(e => e.status === 'completed' || e.status === 'archived');
 
   return (
-    <div className="min-h-screen bg-[#0E131F] text-white font-arabic" dir="rtl">
+    <div className="min-h-screen bg-[#0E131F] text-white font-arabic" dir={isEn ? 'ltr' : 'rtl'}>
+      <SEOHead
+        title={isEn ? 'Hekayaty Carnival, Literary Events & Competitions' : 'كرنفال حكاياتي والفعاليات والمسابقات الأدبية'}
+        description={
+          isEn
+            ? 'Join Hekayaty Carnival, literary awards, community voting rounds, and cultural events.'
+            : 'شارك في كرنفال حكاياتي والمسابقات الأدبية وجولات التصويت للكتّاب ودور النشر العربية.'
+        }
+        canonicalUrl="/events"
+        ogType="website"
+      />
       {/* Cinematic Hero */}
       <div className="relative h-[420px] overflow-hidden">
         <div

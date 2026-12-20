@@ -118,9 +118,33 @@ export default function SeriesLandingPage() {
     <div className="min-h-screen bg-[#070B14] text-white font-arabic notranslate relative" dir="rtl" translate="no">
       <SEOHead
         title={`${series.title_ar} | سلاسل حكاياتي`}
-        description={series.short_description_ar || series.description_ar}
-        ogImage={series.cover_image_url}
+        description={series.short_description_ar || series.description_ar || `تابع سلسلة ${series.title_ar} على منصة حكاياتي.`}
+        canonicalUrl={`/series/${series.slug || series.id}`}
+        ogImage={series.cover_image_url || series.banner_image_url}
+        ogImageAlt={series.title_ar}
         ogType="article"
+        author={series.author_name || series.publisher_name}
+        jsonLd={[
+          {
+            '@context': 'https://schema.org',
+            '@type': 'CreativeWorkSeries',
+            name: series.title_ar,
+            url: `https://hekayaty.com/series/${series.slug || series.id}`,
+            image: series.cover_image_url || series.banner_image_url,
+            description: series.short_description_ar || series.description_ar,
+            author: { '@type': 'Person', name: series.author_name || series.publisher_name || 'فريق حكاياتي' },
+            inLanguage: series.language || 'ar',
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://hekayaty.com/' },
+              { '@type': 'ListItem', position: 2, name: 'السلاسل', item: 'https://hekayaty.com/series' },
+              { '@type': 'ListItem', position: 3, name: series.title_ar, item: `https://hekayaty.com/series/${series.slug || series.id}` },
+            ],
+          },
+        ]}
       />
 
       <SocialShareModal

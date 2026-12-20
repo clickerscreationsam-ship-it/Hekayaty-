@@ -3,8 +3,12 @@ import { useTimeline, useCharacters, useWorlds, useComics } from '@/lib/hooks';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import { Link } from 'wouter';
 import { Clock, Filter, Sparkles, Globe, Users, BookOpen, ChevronLeft } from 'lucide-react';
+import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 
 export default function Timeline() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [activeEra, setActiveEra] = useState<string>('all');
   const { data: timelineEvents = [] } = useTimeline();
@@ -41,7 +45,17 @@ export default function Timeline() {
   const scaleY = useTransform(scrollYProgress, [0, 1], [0, 1]);
 
   return (
-    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto font-arabic relative" dir="rtl">
+    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto font-arabic relative" dir={isEn ? 'ltr' : 'rtl'}>
+      <SEOHead
+        title={isEn ? 'Story Universe Timeline & Eras' : 'الخط الزمني للأحداث والعصور القصصية'}
+        description={
+          isEn
+            ? 'Trace chronological eras, historical events, and turning points across Hekayaty universes.'
+            : 'تتبع التسلسل الزمني للحروب والعهود والأحداث المحورية داخل أكوان حكاياتي القصصية.'
+        }
+        canonicalUrl="/timeline"
+        ogType="website"
+      />
       {/* Header */}
       <div className="text-center mb-12">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-deep-teal/10 dark:bg-antique-gold/10 border border-deep-teal/20 dark:border-antique-gold/30 text-deep-teal dark:text-antique-gold text-xs font-semibold mb-3">

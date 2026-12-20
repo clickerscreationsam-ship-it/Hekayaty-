@@ -1,32 +1,52 @@
-# HEKAYATY Web Robots Configuration
-# https://hekayaty.com
-
+# Robots.txt for Hekayaty (hekayaty.com)
 User-agent: *
 Allow: /
-Allow: /assets/
-Allow: /favicon.svg
-Allow: /comics
+Allow: /about-us
+Allow: /discover
 Allow: /stories
+Allow: /comics
+Allow: /series
+Allow: /selected
 Allow: /characters
 Allow: /worlds
 Allow: /timeline
 Allow: /encyclopedia
 Allow: /news
 Allow: /events
-Allow: /selected
+Allow: /carnival/
+Allow: /community
+Allow: /writer/
+Allow: /publisher/
+Allow: /awards
+Allow: /card-game
+Allow: /mystery
+Allow: /subscribe
+Allow: /assets/
+Allow: /favicon.svg
 
-# Restrict Private & Administrative Endpoints
+# Private, Account, Auth, Admin & Reader Routes
 Disallow: /admin
-Disallow: /admin/*
-Disallow: /profile
-Disallow: /profile/*
+Disallow: /admin/
+Disallow: /publishing-studio
 Disallow: /editorial
-Disallow: /editorial/*
+Disallow: /profile
+Disallow: /following
+Disallow: /my-series
 Disallow: /login
 Disallow: /register
 Disallow: /forgot-password
 Disallow: /reset-password
-Disallow: /api/admin/
+Disallow: /welcome
+Disallow: /welcome-aboard
+Disallow: /subscribe/payment
+Disallow: /subscribe/redeem
+Disallow: /reader
+Disallow: /voting/
+Disallow: /comics/*/read
+Disallow: /stories/*/read
+Disallow: /series/*/read/
+Disallow: /mystery/*/episode/
+Disallow: /api/
 Disallow: /mockup/
 
 Sitemap: https://hekayaty.com/sitemap.xml

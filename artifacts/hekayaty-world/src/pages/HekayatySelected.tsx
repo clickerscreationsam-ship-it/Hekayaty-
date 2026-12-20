@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useComics, useStories, useCharacters, useCreators } from '@/lib/hooks';
 import { motion } from 'framer-motion';
 import { Link } from 'wouter';
+import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 import {
   Sparkles,
   BookOpen,
@@ -15,6 +17,8 @@ import {
 } from 'lucide-react';
 
 export default function HekayatySelected() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [tab, setTab] = useState<'all' | 'comics' | 'stories'>('all');
   const { data: comics = [] } = useComics();
   const { data: stories = [] } = useStories();
@@ -26,7 +30,17 @@ export default function HekayatySelected() {
   const selectedCreators = creators;
 
   return (
-    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic" dir="rtl">
+    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic" dir={isEn ? 'ltr' : 'rtl'}>
+      <SEOHead
+        title={isEn ? 'Hekayaty Selected — Curated Arabic Books & Publishers' : 'حكاياتي المختارة — أعمال دور النشر المختارة'}
+        description={
+          isEn
+            ? 'Curated selection of Arabic books and literary works published in partnership with Arabic publishing houses.'
+            : 'مجموعة منتقاة من الروايات والكتب الأدبية لدور النشر العربية والكتّاب المعتمدين ضمن قسم حكاياتي المختارة.'
+        }
+        canonicalUrl="/selected"
+        ogType="website"
+      />
       {/* Editorial Hero Banner */}
       <div className="relative rounded-3xl overflow-hidden border border-deep-teal/30 dark:border-rich-turquoise/30 bg-gradient-to-br from-deep-teal/15 via-soft-cream/40 to-background dark:from-deep-teal/30 dark:via-midnight-navy dark:to-midnight-navy p-8 sm:p-14 mb-16 shadow-[0_15px_50px_rgba(8,124,123,0.12)]">
         <div className="max-w-3xl space-y-5">

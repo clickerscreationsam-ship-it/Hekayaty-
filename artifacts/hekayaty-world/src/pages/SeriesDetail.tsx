@@ -3,6 +3,7 @@ import { useRoute, Link } from 'wouter';
 import { motion } from 'framer-motion';
 import { ArrowRight, BookOpen, Globe, Users, Layers } from 'lucide-react';
 import { useSeries, useComics, useCharacters, useWorlds } from '@/lib/hooks';
+import { SEOHead } from '@/components/common/SEOHead';
 import type { Comic, Character, World, Series } from '@/types';
 
 function getTitleAr(comic: Comic): string {
@@ -159,6 +160,13 @@ export default function SeriesDetail() {
 
   return (
     <div className="min-h-screen pb-24" dir="rtl">
+      <SEOHead
+        title={`${titleAr} | سلاسل حكاياتي`}
+        description={descAr || `اقرأ سلسلة ${titleAr} وجميع أعدادها المصورة على منصة حكاياتي.`}
+        canonicalUrl={`/comics/series/${thisSeries.id}`}
+        ogImage={coverImg && !coverImg.startsWith('linear-gradient') ? coverImg : undefined}
+        ogType="article"
+      />
       {/* Ambient header */}
       <div className="relative h-72 md:h-96 overflow-hidden">
         <div className="absolute inset-0 bg-cover bg-center scale-110" style={coverStyle} />

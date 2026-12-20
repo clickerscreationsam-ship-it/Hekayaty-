@@ -660,7 +660,51 @@ export const api = {
     );
   },
 
+  async getPublishedCarnivalTop10(): Promise<{
+    published: boolean;
+    publishedAt: string | null;
+    eventId: string | null;
+    eventTitle: string | null;
+    roundId: string | null;
+    roundTitle: string | null;
+    totalVotes: number;
+    version: number;
+    entries: any[];
+  }> {
+    return safeFetch(
+      `${BASE_URL}/events/carnival/top-10`,
+      { cache: 'no-store' },
+      {
+        published: false,
+        publishedAt: null,
+        eventId: null,
+        eventTitle: null,
+        roundId: null,
+        roundTitle: null,
+        totalVotes: 0,
+        version: 0,
+        entries: [],
+      }
+    );
+  },
+
   // ── Admin Events ────────────────────────────────────────────────────────────
+  async adminGetCarnivalTop10(roundId?: string): Promise<any> {
+    const q = roundId ? `?roundId=${encodeURIComponent(roundId)}` : '';
+    return safeFetch(`${BASE_URL}/admin/events/top-10${q}`);
+  },
+  async adminPublishCarnivalTop10(roundId?: string): Promise<any> {
+    return safeFetch(`${BASE_URL}/admin/events/top-10/publish`, {
+      method: 'POST',
+      body: JSON.stringify({ roundId }),
+    });
+  },
+  async adminUnpublishCarnivalTop10(): Promise<any> {
+    return safeFetch(`${BASE_URL}/admin/events/top-10/unpublish`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
   async adminGetHeroEvents(): Promise<{ serverNow: string; activeId: string | null; activePhase: string; items: any[] }> {
     return safeFetch(`${BASE_URL}/admin/events/hero`);
   },

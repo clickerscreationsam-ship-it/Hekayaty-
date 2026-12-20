@@ -18,9 +18,58 @@
       "root": "artifacts/mockup-sandbox"
     }
   },
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.hekayaty.com"
+        }
+      ],
+      "destination": "https://hekayaty.com/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/search",
+      "destination": "/discover",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
+      "source": "/robots.txt",
+      "destination": {
+        "service": "api-server"
+      }
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": {
+        "service": "api-server"
+      }
+    },
+    {
+      "source": "/sitemap-(.*).xml",
+      "destination": {
+        "service": "api-server"
+      }
+    },
+    {
       "source": "/api/(.*)",
+      "destination": {
+        "service": "api-server"
+      }
+    },
+    {
+      "source": "/((?!api/|assets/|mockup/|favicon\\.svg|site\\.webmanifest|robots\\.txt|sitemap.*\\.xml).*)",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(googlebot|bingbot|yandex|baiduspider|duckduckbot|slurp|applebot|facebookexternalhit|facebot|twitterbot|whatsapp|linkedinbot|slackbot|discordbot|telegrambot|gptbot|oai-searchbot|claudebot|perplexitybot).*"
+        }
+      ],
       "destination": {
         "service": "api-server"
       }

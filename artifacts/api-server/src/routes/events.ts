@@ -8,6 +8,11 @@ import {
   validateAndNormalizeHeroInput,
   type HeroEventRecord,
 } from '../lib/heroEvent';
+import {
+  computeTop10Leaderboard,
+  isVotingFinalized,
+  type Top10WriterEntry,
+} from '../lib/carnivalTop10';
 import crypto from 'crypto';
 
 export const eventsRouter: IRouter = Router();
@@ -200,6 +205,7 @@ async function fetchProfilesMapByIds(userIds: string[]) {
       role?: string | null;
       avatar_url?: string | null;
       profile_url?: string | null;
+      is_active?: boolean | null;
     }
   >();
   if (uniqueIds.length === 0) return map;
@@ -207,7 +213,10 @@ async function fetchProfilesMapByIds(userIds: string[]) {
   const results = await Promise.all(
     chunks.map((chunk) =>
       Promise.all([
-        supabaseAdmin.from('profiles').select('id, display_name, username, role, avatar_url').in('id', chunk),
+        supabaseAdmin
+          .from('profiles')
+          .select('id, display_name, username, role, avatar_url, is_active')
+          .in('id', chunk),
         supabaseAdmin
           .from('audit_logs')
           .select('resource_id, metadata, created_at, id')
@@ -1339,6 +1348,336 @@ async function persistHeroEventRecord(
   return fullRecord;
 }
 
+// ---------------------------------------------------------------------------
+// HEKAYATY CARNIVAL: OFFICIAL TOP 10 WRITERS PUBLICATION ENGINE
+// ---------------------------------------------------------------------------
+interface Top10PublicationRecord {
+  id: string;
+  event_id: string;
+  round_id: string;
+  event_title: string;
+  round_title: string;
+  is_published: boolean;
+  published_at: string | null;
+  unpublished_at: string | null;
+  published_by: string | null;
+  total_votes: number;
+  snapshot: Top10WriterEntry[];
+  metadata: Record<string, any>;
+  version: number;
+  updated_at: string;
+}
+
+const OFFICIAL_TOP10_ID = 'official-top-10';
+
+async function loadTop10Publication(): Promise<{
+  usingDedicatedTable: boolean;
+  record: Top10PublicationRecord | null;
+}> {
+  const { data, error } = await supabaseAdmin
+    .from('carnival_top10_publications')
+    .select('*')
+    .eq('id', OFFICIAL_TOP10_ID)
+    .maybeSingle();
+
+  if (!error) {
+    if (!data) return { usingDedicatedTable: true, record: null };
+    return {
+      usingDedicatedTable: true,
+      record: {
+        id: String(data.id),
+        event_id: String(data.event_id),
+        round_id: String(data.round_id),
+        event_title: String(data.event_title || 'كرنفال حكاياتي الكبير'),
+        round_title: String(data.round_title || 'أفضل 10 كتّاب في كرنفال حكاياتي'),
+        is_published: Boolean(data.is_published),
+        published_at: data.published_at || null,
+        unpublished_at: data.unpublished_at || null,
+        published_by: data.published_by || null,
+        total_votes: Number(data.total_votes || 0),
+        snapshot: Array.isArray(data.snapshot) ? data.snapshot : [],
+        metadata: (data.metadata && typeof data.metadata === 'object' ? data.metadata : {}) as Record<string, any>,
+        version: Number(data.version || 1),
+        updated_at: data.updated_at || data.created_at,
+      },
+    };
+  }
+
+  if (!isMissingRelationOrRpcError(error)) {
+    throw new Error(error.message || 'تعذر قراءة بيانات إعلان أفضل 10 كتّاب');
+  }
+
+  const { data: logs, error: auditErr } = await supabaseAdmin
+    .from('audit_logs')
+    .select('id, metadata, created_at')
+    .eq('resource_type', 'carnival_top10_publication')
+    .eq('resource_id', OFFICIAL_TOP10_ID)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(1);
+
+  if (auditErr) {
+    throw new Error(auditErr.message || 'تعذر قراءة سجل نشر أفضل 10 كتّاب');
+  }
+
+  const latest = logs?.[0]?.metadata as Top10PublicationRecord | undefined;
+  return { usingDedicatedTable: false, record: latest || null };
+}
+
+async function saveTop10Publication(
+  nextRecord: Top10PublicationRecord,
+  adminUserId: string,
+  auditAction: string
+): Promise<Top10PublicationRecord> {
+  const { usingDedicatedTable } = await loadTop10Publication();
+
+  if (usingDedicatedTable) {
+    const { data, error } = await supabaseAdmin
+      .from('carnival_top10_publications')
+      .upsert(
+        {
+          id: OFFICIAL_TOP10_ID,
+          event_id: nextRecord.event_id,
+          round_id: nextRecord.round_id,
+          event_title: nextRecord.event_title,
+          round_title: nextRecord.round_title,
+          is_published: nextRecord.is_published,
+          published_at: nextRecord.published_at,
+          unpublished_at: nextRecord.unpublished_at,
+          published_by: adminUserId,
+          total_votes: nextRecord.total_votes,
+          snapshot: nextRecord.snapshot,
+          metadata: nextRecord.metadata,
+          version: nextRecord.version,
+          updated_at: nextRecord.updated_at,
+        },
+        { onConflict: 'id' }
+      )
+      .select()
+      .single();
+
+    if (error) {
+      throw new Error(error.message || 'تعذر حفظ حالة نشر أفضل 10 كتّاب');
+    }
+
+    await logEventAction(adminUserId, auditAction, 'carnival_top10_audit', OFFICIAL_TOP10_ID, {
+      roundId: nextRecord.round_id,
+      eventId: nextRecord.event_id,
+      isPublished: nextRecord.is_published,
+      version: nextRecord.version,
+    });
+    return (data as Top10PublicationRecord) || nextRecord;
+  }
+
+  const { error: insErr } = await supabaseAdmin.from('audit_logs').insert({
+    user_id: adminUserId,
+    action: auditAction,
+    resource_type: 'carnival_top10_publication',
+    resource_id: OFFICIAL_TOP10_ID,
+    metadata: nextRecord,
+  });
+
+  if (insErr) {
+    throw new Error(insErr.message || 'تعذر حفظ سجل نشر أفضل 10 كتّاب');
+  }
+
+  return nextRecord;
+}
+
+async function computeTop10Context(requestedRoundId?: string) {
+  const [allEvents, { data: roundLogsData }, voteLogs] = await Promise.all([
+    resolveAllEventsMap(),
+    fetchAllRows((from, to) =>
+      supabaseAdmin
+        .from('audit_logs')
+        .select('*')
+        .eq('resource_type', 'voting_round')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
+    fetchVoteRecords(),
+  ]);
+
+  const eventById = new Map<string, any>();
+  allEvents.forEach((ev) => {
+    if (ev.id) eventById.set(ev.id, ev);
+    if (ev.slug) eventById.set(ev.slug, ev);
+  });
+
+  // Deduplicate round logs by resource_id (newest first)
+  const seenRoundIds = new Set<string>();
+  const roundLogs: any[] = [];
+  for (const rLog of roundLogsData || []) {
+    const rId = String(rLog.resource_id || '');
+    if (!rId || seenRoundIds.has(rId)) continue;
+    seenRoundIds.add(rId);
+    roundLogs.push(rLog);
+  }
+
+  const candidateRounds = roundLogs
+    .map((rLog) => {
+      const meta = rLog.metadata || {};
+      const parentEvent = meta.eventId ? eventById.get(meta.eventId) : null;
+      const nominees = Array.isArray(meta.nominees) ? meta.nominees : [];
+      const hasLinkedUsers = nominees.some((n: any) => Boolean(n?.userId));
+      const titleLower = String(meta.title_ar || meta.title_en || '').toLowerCase();
+      const isWriterRound =
+        hasLinkedUsers ||
+        titleLower.includes('writer') ||
+        titleLower.includes('كاتب') ||
+        titleLower.includes('كتاب');
+      const roundId = String(rLog.resource_id);
+      const rVotes = (voteLogs || []).filter(
+        (v) => v.resource_id === roundId || v.metadata?.roundId === roundId
+      );
+      return {
+        rLog,
+        meta,
+        parentEvent,
+        roundId,
+        rVotes,
+        hasLinkedUsers,
+        isWriterRound,
+        finalized: isVotingFinalized(meta, parentEvent),
+      };
+    })
+    .filter((c) => Array.isArray(c.meta?.nominees) && c.meta.nominees.length > 0);
+
+  candidateRounds.sort((a, b) => {
+    if (a.isWriterRound !== b.isWriterRound) return a.isWriterRound ? -1 : 1;
+    if (a.hasLinkedUsers !== b.hasLinkedUsers) return a.hasLinkedUsers ? -1 : 1;
+    return b.rVotes.length - a.rVotes.length;
+  });
+
+  const chosen =
+    (requestedRoundId
+      ? candidateRounds.find((c) => c.roundId === requestedRoundId)
+      : candidateRounds[0]) || candidateRounds[0];
+
+  if (!chosen) {
+    return {
+      candidateRounds: [] as any[],
+      selected: null,
+      entries: [] as Top10WriterEntry[],
+      totalVotes: 0,
+      totalEligibleWithVotes: 0,
+      excludedCount: 0,
+      tieGroupsCount: 0,
+      isFinalized: false,
+    };
+  }
+
+  const linkedIds = (chosen.meta.nominees || []).map((n: any) => n?.userId).filter(Boolean);
+  const profileMap = await fetchProfilesMapByIds(linkedIds);
+  const hydratedNominees = applyProfilesToNominees(chosen.meta.nominees || [], profileMap);
+  const { tally, totalVotes } = tallyRoundVotes(
+    { ...chosen.meta, nominees: hydratedNominees },
+    chosen.rVotes
+  );
+
+  const ranked = computeTop10Leaderboard({
+    nominees: hydratedNominees,
+    tally,
+    profileMap,
+  });
+
+  return {
+    candidateRounds: candidateRounds.map((c) => ({
+      roundId: c.roundId,
+      title: String(c.meta.title_ar || c.meta.title_en || c.roundId).trim(),
+      eventId: c.parentEvent?.id || c.meta.eventId || '',
+      eventTitle: c.parentEvent?.title_ar || 'كرنفال حكاياتي',
+      roundStatus: c.meta.status || 'open',
+      eventFinished: Boolean(c.parentEvent?.isFinished),
+      isFinalized: c.finalized,
+      nomineesCount: (c.meta.nominees || []).length,
+      isWriterRound: c.isWriterRound,
+    })),
+    selected: {
+      roundId: chosen.roundId,
+      roundTitle: String(chosen.meta.title_ar || chosen.meta.title_en || 'أفضل 10 كتّاب').trim(),
+      eventId: chosen.parentEvent?.id || chosen.meta.eventId || 'hekayaty-carnival-2026',
+      eventSlug: chosen.parentEvent?.slug || chosen.parentEvent?.id || chosen.meta.eventId || 'hekayaty-carnival-2026',
+      eventTitle: chosen.parentEvent?.title_ar || 'كرنفال حكاياتي الكبير',
+      roundStatus: chosen.meta.status || 'open',
+      eventFinished: Boolean(chosen.parentEvent?.isFinished),
+      isFinalized: chosen.finalized,
+    },
+    entries: ranked.entries,
+    totalVotes,
+    totalEligibleWithVotes: ranked.totalEligibleWithVotes,
+    excludedCount: ranked.excludedCount,
+    tieGroupsCount: ranked.tieGroupsCount,
+    isFinalized: chosen.finalized,
+  };
+}
+
+// GET /api/events/carnival/top-10 — Strictly returns published Top 10 snapshot only
+eventsRouter.get('/carnival/top-10', async (_req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const { record } = await loadTop10Publication();
+    if (!record || !record.is_published || !Array.isArray(record.snapshot) || record.snapshot.length === 0) {
+      return res.json({
+        published: false,
+        publishedAt: null,
+        eventId: null,
+        eventTitle: null,
+        roundId: null,
+        roundTitle: null,
+        totalVotes: 0,
+        version: 0,
+        entries: [],
+      });
+    }
+
+    // Reconcile profile liveness/avatar cleanly without altering official published ranks or vote totals
+    const uids = record.snapshot.map((e) => e.userId).filter((id): id is string => Boolean(id));
+    const liveProfiles = await fetchProfilesMapByIds(uids);
+
+    const safeEntries = record.snapshot.map((entry) => {
+      if (!entry.userId) {
+        return {
+          ...entry,
+          profileAvailable: false,
+          profileUrl: null,
+        };
+      }
+      const liveProf = liveProfiles.get(entry.userId);
+      const isLiveAndPublic = Boolean(liveProf && liveProf.is_active !== false && liveProf.role === 'writer');
+      return {
+        rank: entry.rank,
+        position: entry.position,
+        isTied: Boolean(entry.isTied),
+        nomineeId: entry.nomineeId,
+        userId: isLiveAndPublic ? entry.userId : null,
+        displayName: (isLiveAndPublic && liveProf?.display_name?.trim()) || entry.displayName,
+        username: isLiveAndPublic ? liveProf?.username || entry.username : null,
+        avatarUrl: isLiveAndPublic ? liveProf?.avatar_url ?? entry.avatarUrl ?? null : null,
+        profileUrl: isLiveAndPublic ? liveProf?.profile_url || entry.profileUrl || null : null,
+        profileAvailable: isLiveAndPublic,
+        votes: entry.votes,
+        percentage: entry.percentage,
+      };
+    });
+
+    return res.json({
+      published: true,
+      publishedAt: record.published_at,
+      eventId: record.event_id,
+      eventTitle: record.event_title,
+      roundId: record.round_id,
+      roundTitle: record.round_title,
+      totalVotes: record.total_votes,
+      version: record.version,
+      entries: safeEntries,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر تحميل قائمة أفضل 10 كتّاب' });
+  }
+});
+
 // GET /api/events/hero-active — Authoritative homepage Hero event state (no-store)
 eventsRouter.get('/hero-active', async (_req, res) => {
   try {
@@ -1833,6 +2172,165 @@ adminEventsRouter.delete('/hero/:id', async (req: any, res) => {
     return res.json({ success: true, message: 'تم حذف إعلان الواجهة الرئيسية بنجاح.' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'تعذر حذف إعلان الواجهة' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// ADMIN CARNIVAL TOP 10 WRITERS PUBLICATION STUDIO
+// ---------------------------------------------------------------------------
+adminEventsRouter.get('/top-10', async (req, res) => {
+  try {
+    const requestedRoundId = req.query.roundId ? String(req.query.roundId).trim() : undefined;
+    const [ctx, { record }] = await Promise.all([
+      computeTop10Context(requestedRoundId),
+      loadTop10Publication(),
+    ]);
+
+    return res.json({
+      ...ctx,
+      publication: record
+        ? {
+            isPublished: record.is_published,
+            publishedAt: record.published_at,
+            unpublishedAt: record.unpublished_at,
+            roundId: record.round_id,
+            eventId: record.event_id,
+            version: record.version,
+            publishedCount: Array.isArray(record.snapshot) ? record.snapshot.length : 0,
+            updatedAt: record.updated_at,
+          }
+        : {
+            isPublished: false,
+            publishedAt: null,
+            unpublishedAt: null,
+            roundId: null,
+            eventId: null,
+            version: 0,
+            publishedCount: 0,
+            updatedAt: null,
+          },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر تحميل معاينة أفضل 10 كتّاب' });
+  }
+});
+
+adminEventsRouter.post('/top-10/publish', async (req: any, res) => {
+  try {
+    const requestedRoundId = req.body?.roundId ? String(req.body.roundId).trim() : undefined;
+    const [ctx, { record: existing }] = await Promise.all([
+      computeTop10Context(requestedRoundId),
+      loadTop10Publication(),
+    ]);
+
+    if (!ctx.selected) {
+      return res.status(404).json({ error: 'لا توجد جولة تصويت متاحة لحساب قائمة أفضل 10 كتّاب.' });
+    }
+
+    // Enforce voting finalization before official Top 10 publication
+    if (!ctx.isFinalized) {
+      return res.status(400).json({
+        error:
+          'لا يمكن نشر قائمة أفضل 10 كتّاب قبل انتهاء التصويت واعتماده نهائياً. أغلق جولة التصويت أو انتظر انتهاء مدة الكرنفال أولاً.',
+        code: 'VOTING_NOT_FINALIZED',
+      });
+    }
+
+    if (ctx.entries.length === 0) {
+      return res.status(400).json({
+        error: 'لا يوجد مرشحون مؤهلون بأصوات موثقة لنشرهم في قائمة أفضل 10 كتّاب.',
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextVersion = existing ? Number(existing.version || 0) + 1 : 1;
+
+    const saved = await saveTop10Publication(
+      {
+        id: OFFICIAL_TOP10_ID,
+        event_id: ctx.selected.eventId,
+        round_id: ctx.selected.roundId,
+        event_title: ctx.selected.eventTitle,
+        round_title: ctx.selected.roundTitle,
+        is_published: true,
+        published_at: nowIso,
+        unpublished_at: null,
+        published_by: req.user.id,
+        total_votes: ctx.totalVotes,
+        snapshot: ctx.entries,
+        metadata: {
+          excludedCount: ctx.excludedCount,
+          tieGroupsCount: ctx.tieGroupsCount,
+          totalEligibleWithVotes: ctx.totalEligibleWithVotes,
+        },
+        version: nextVersion,
+        updated_at: nowIso,
+      },
+      req.user.id,
+      existing?.is_published ? 'republish_top_10' : 'publish_top_10'
+    );
+
+    return res.json({
+      success: true,
+      message: existing?.is_published
+        ? 'تم تحديث وإعادة نشر قائمة أفضل 10 كتّاب الرسمية بنجاح.'
+        : 'تم نشر قائمة أفضل 10 كتّاب رسمياً للجمهور على الصفحة الرئيسية وصفحة التتويج!',
+      publication: {
+        isPublished: saved.is_published,
+        publishedAt: saved.published_at,
+        unpublishedAt: saved.unpublished_at,
+        roundId: saved.round_id,
+        eventId: saved.event_id,
+        version: saved.version,
+        publishedCount: saved.snapshot.length,
+        updatedAt: saved.updated_at,
+      },
+      entries: saved.snapshot,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر نشر قائمة أفضل 10 كتّاب' });
+  }
+});
+
+adminEventsRouter.post('/top-10/unpublish', async (req: any, res) => {
+  try {
+    const { record: existing } = await loadTop10Publication();
+    if (!existing) {
+      return res.json({
+        success: true,
+        message: 'لا توجد نتائج منشورة لإلغاء نشرها.',
+        publication: { isPublished: false, publishedAt: null, unpublishedAt: null },
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const saved = await saveTop10Publication(
+      {
+        ...existing,
+        is_published: false,
+        unpublished_at: nowIso,
+        updated_at: nowIso,
+      },
+      req.user.id,
+      'unpublish_top_10'
+    );
+
+    return res.json({
+      success: true,
+      message: 'تم إلغاء نشر قائمة أفضل 10 كتّاب وإخفاؤها فوراً من الواجهة العامة.',
+      publication: {
+        isPublished: saved.is_published,
+        publishedAt: saved.published_at,
+        unpublishedAt: saved.unpublished_at,
+        roundId: saved.round_id,
+        eventId: saved.event_id,
+        version: saved.version,
+        publishedCount: saved.snapshot.length,
+        updatedAt: saved.updated_at,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'تعذر إلغاء نشر القائمة' });
   }
 });
 

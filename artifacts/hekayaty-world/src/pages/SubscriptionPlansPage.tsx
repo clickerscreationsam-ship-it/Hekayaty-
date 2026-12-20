@@ -4,12 +4,16 @@ import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { ShieldCheck, Sparkles, Check, Gift, Clock, CreditCard, ArrowLeft, ArrowRight, AlertCircle, RefreshCw } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 
 export default function SubscriptionPlansPage() {
   const [, setLocation] = useLocation();
   const { user } = useAuthStore();
   const { toast } = useToast();
 
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [plans, setPlans] = useState<any[]>([]);
   const [subStatus, setSubStatus] = useState<any>(null);
   const [settings, setSettings] = useState<any>(null);
@@ -90,7 +94,17 @@ export default function SubscriptionPlansPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#07090E] text-white pt-24 pb-20 font-arabic relative overflow-hidden">
+    <div className="min-h-screen bg-[#07090E] text-white pt-24 pb-20 font-arabic relative overflow-hidden" dir={isEn ? 'ltr' : 'rtl'}>
+      <SEOHead
+        title={isEn ? 'Hekayaty Membership & Reading Plans' : 'باقات الاشتراك في حكاياتي'}
+        description={
+          isEn
+            ? 'Compare Hekayaty reading plans and support Arabic writers and original storytelling.'
+            : 'استكشف باقات العضوية والقراءة على منصة حكاياتي لدعم الكتّاب العرب والوصول للأعمال الحصرية.'
+        }
+        canonicalUrl="/subscribe"
+        ogType="website"
+      />
       {/* Ambient background glow */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[400px] bg-[#D4AF37]/5 blur-[140px] pointer-events-none rounded-full" />
       <div className="absolute top-1/2 right-10 w-[400px] h-[400px] bg-[#008080]/5 blur-[120px] pointer-events-none rounded-full" />

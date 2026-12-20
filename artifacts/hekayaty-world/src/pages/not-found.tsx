@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'wouter';
 import { Compass, ChevronLeft } from 'lucide-react';
+import { SEOHead } from '@/components/common/SEOHead';
 
 export default function NotFound() {
   return (
@@ -8,6 +9,11 @@ export default function NotFound() {
       dir="rtl"
       className="min-h-[75vh] flex flex-col items-center justify-center text-center px-4 font-arabic"
     >
+      <SEOHead
+        noIndex
+        title="الصفحة غير موجودة | 404"
+        description="الصفحة المطلوبة غير متاحة على حكاياتي."
+      />
       <div className="w-16 h-16 rounded-2xl bg-[#D4AF37]/10 border border-[#D4AF37]/30 flex items-center justify-center text-[#D4AF37] mb-6 shadow-[0_0_30px_rgba(212,175,55,0.2)]">
         <Compass className="w-8 h-8 animate-spin" style={{ animationDuration: '10s' }} />
       </div>

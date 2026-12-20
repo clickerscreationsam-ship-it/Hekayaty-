@@ -13,7 +13,7 @@ interface RootLayoutProps {
 }
 
 export function RootLayout({ children }: RootLayoutProps) {
-  const { theme } = useAppStore();
+  const { theme, language } = useAppStore();
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -27,7 +27,7 @@ export function RootLayout({ children }: RootLayoutProps) {
 
   return (
     <div
-      dir="rtl"
+      dir={language === 'en' ? 'ltr' : 'rtl'}
       className="min-h-screen bg-background text-foreground flex flex-col font-arabic relative selection:bg-[#087C7B]/20 selection:text-[#087C7B] dark:selection:bg-[#C5A15B]/30 dark:selection:text-[#E1C58B] transition-colors duration-300"
     >
       {/* 3D Fantasy World Panoramic Backdrop */}

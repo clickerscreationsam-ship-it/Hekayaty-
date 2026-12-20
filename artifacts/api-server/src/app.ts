@@ -3,6 +3,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import router from "./routes";
+import { crawlerSeoMiddleware } from "./routes/seo";
 import { logger } from "./lib/logger";
 import { authMiddleware } from "./middlewares/auth";
 import { generalApiLimiter } from "./middlewares/rateLimiter";
@@ -141,6 +142,9 @@ app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 // General API Rate Limiting & Auth Parsing
 app.use("/api", generalApiLimiter);
 app.use(authMiddleware);
+
+// Search/Social Crawler SSR Middleware (serves semantic HTML5 + JSON-LD for bots on public pages)
+app.use(crawlerSeoMiddleware);
 
 // API Routes (mounted at both /api and / to support direct API calls and reverse proxies)
 app.use("/api", router);

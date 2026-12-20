@@ -4,6 +4,7 @@ import { Link } from 'wouter';
 import { Search, BookOpen, Star, ChevronDown, SlidersHorizontal, X, FileText, Layers, ChevronLeft } from 'lucide-react';
 import { useComics, useSeries } from '@/lib/hooks';
 import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 import type { Comic } from '@/types';
 
 const GENRES = ['الكل', 'أكشن', 'خيال', 'خيال علمي', 'رعب', 'دراما', 'مغامرة'];
@@ -147,6 +148,8 @@ function ComicCard({ comic, index }: { comic: Comic; index: number }) {
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function Comics() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const { data: comics = [], isLoading: comicsLoading } = useComics();
   const { data: allSeries = [], isLoading: seriesLoading } = useSeries();
   const isLoading = comicsLoading || seriesLoading;
@@ -274,8 +277,12 @@ export default function Comics() {
   return (
     <div className="min-h-screen py-12 px-4 sm:px-6 lg:px-8 notranslate" dir="rtl" translate="no">
       <SEOHead
-        title="مكتبة الكوميكس والقصص المصورة"
-        description="استكشف أكبر مكتبة للقصص المصورة والمانجا العربية، واقرأ فصول الملاحم الأسطورية بجودة فائقة."
+        title={isEn ? 'Arabic Comics & Graphic Novels' : 'قصص مصورة وكوميكس عربية'}
+        description={
+          isEn
+            ? 'Browse and read original Arabic comics and interconnected graphic novel issues on Hekayaty.'
+            : 'تصفح واقرأ أضخم مكتبة للكوميكس والقصص المصورة العربية ذات الحبكة المترابطة والرسومات الأصلية على حكاياتي.'
+        }
         canonicalUrl="/comics"
         ogType="website"
       />

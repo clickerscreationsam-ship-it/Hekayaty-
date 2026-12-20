@@ -9,6 +9,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, LogIn } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { AuthLayout } from '@/components/auth/AuthLayout';
+import { SEOHead } from '@/components/common/SEOHead';
 
 export default function Login() {
   const [, setLocation] = useLocation();
@@ -65,6 +66,7 @@ export default function Login() {
 
   return (
     <AuthLayout>
+      <SEOHead noIndex title="تسجيل الدخول | حكاياتي" description="تسجيل الدخول إلى حسابك في حكاياتي." />
       <div className="glass-auth-panel p-7 sm:p-9 rounded-3xl border border-white/10 shadow-2xl backdrop-blur-md bg-midnight-navy/60">
         {/* Header */}
         <div className="text-center mb-7">

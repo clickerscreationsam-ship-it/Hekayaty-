@@ -14,8 +14,12 @@ import {
   ChevronLeft,
   Sparkles,
 } from 'lucide-react';
+import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 
 export default function Encyclopedia() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [search, setSearch] = useState('');
   const { data: encyclopediaEntries = [] } = useEncyclopedia();
@@ -63,7 +67,17 @@ export default function Encyclopedia() {
   };
 
   return (
-    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic" dir="rtl">
+    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic" dir={isEn ? 'ltr' : 'rtl'}>
+      <SEOHead
+        title={isEn ? 'Hekayaty Lore Encyclopedia' : 'موسوعة حكاياتي للمفاهيم والأساطير'}
+        description={
+          isEn
+            ? 'Browse encyclopedia articles covering factions, artifacts, magic systems, and kingdoms in Hekayaty.'
+            : 'دليل موسوعي للممالك والأعراق والقطع الأثرية والمنظمات داخل عوالم حكاياتي الأدبية.'
+        }
+        canonicalUrl="/encyclopedia"
+        ogType="website"
+      />
       {/* Header */}
       <div className="mb-10 text-right">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-deep-teal/10 dark:bg-antique-gold/10 border border-deep-teal/20 dark:border-antique-gold/30 text-deep-teal dark:text-antique-gold text-xs font-semibold mb-3">

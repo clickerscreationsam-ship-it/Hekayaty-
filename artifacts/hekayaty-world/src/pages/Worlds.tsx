@@ -3,6 +3,7 @@ import { useWorlds, useCharacters, useComics } from '@/lib/hooks';
 import { motion } from 'framer-motion';
 import { Link } from 'wouter';
 import { SEOHead } from '@/components/common/SEOHead';
+import { useAppStore } from '@/stores/useAppStore';
 import {
   Compass,
   Globe,
@@ -15,6 +16,8 @@ import {
 } from 'lucide-react';
 
 export default function Worlds() {
+  const { language } = useAppStore();
+  const isEn = language === 'en';
   const [alignmentFilter, setAlignmentFilter] = useState<'all' | 'light' | 'dark' | 'neutral'>('all');
   const { data: worlds = [] } = useWorlds();
   const { data: characters = [] } = useCharacters();
@@ -27,8 +30,12 @@ export default function Worlds() {
   return (
     <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto font-arabic notranslate" dir="rtl" translate="no">
       <SEOHead
-        title="أطلس العوالم والأبعاد"
-        description="استكشف عوالم وأبعاد كون حكاياتي، من إمبراطوريات الرمال الذهبية إلى الحواضر السايبربانكية وأعماق الفضاء."
+        title={isEn ? 'Fictional Worlds & Story Universes' : 'العوالم والأكوان الخيالية العربية'}
+        description={
+          isEn
+            ? 'Explore richly built fantasy and sci-fi literary universes created on Hekayaty.'
+            : 'استكشف العوالم الأدبية والأكوان القصصية المتكاملة على حكاياتي بكل ما تضمه من ممالك ومدن وتاريخ.'
+        }
         canonicalUrl="/worlds"
         ogType="website"
       />
