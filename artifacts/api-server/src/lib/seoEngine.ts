@@ -1715,6 +1715,7 @@ export function serializeSeoHtmlDocument(payload: RenderedSeoPayload): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google-site-verification" content="bsyr1O-5qh9cWFBNgguzah7bdDageBXR5aDQp3TceOA" />
   <title>${escapeHtml(payload.title)}</title>
   <meta name="description" content="${escapeHtml(payload.description)}" />
   <meta name="robots" content="${escapeHtml(payload.robots)}" />

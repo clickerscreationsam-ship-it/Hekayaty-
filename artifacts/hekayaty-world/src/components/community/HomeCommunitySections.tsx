@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import {
-  Building2,
   ChevronLeft,
   ChevronRight,
   Crown,
@@ -55,7 +54,6 @@ function HorizontalScrollControls({
 
 export function HomeCommunitySections() {
   const [writers, setWriters] = useState<CommunityMemberCardData[]>([]);
-  const [publishingHouses, setPublishingHouses] = useState<CommunityMemberCardData[]>([]);
   const [featured, setFeatured] = useState<CommunityMemberCardData[]>([]);
   const [recentlyJoined, setRecentlyJoined] = useState<CommunityMemberCardData[]>([]);
   const [totals, setTotals] = useState({ writers: 0, publishingHouses: 0 });
@@ -74,7 +72,6 @@ export function HomeCommunitySections() {
       .then((res) => {
         if (!active) return;
         setWriters(Array.isArray(res?.writers) ? res.writers : []);
-        setPublishingHouses(Array.isArray(res?.publishingHouses) ? res.publishingHouses : []);
         setFeatured(Array.isArray(res?.featured) ? res.featured : []);
         setRecentlyJoined(Array.isArray(res?.recentlyJoined) ? res.recentlyJoined : []);
         if (res?.totals) {
@@ -121,11 +118,11 @@ export function HomeCommunitySections() {
     );
   }
 
-  const hasAnyMembers = writers.length > 0 || publishingHouses.length > 0;
-  if (!hasAnyMembers) return null;
-
   const highlightMembers =
     highlightMode === 'featured' && featured.length > 0 ? featured : recentlyJoined;
+
+  const hasAnyMembers = writers.length > 0 || highlightMembers.length > 0;
+  if (!hasAnyMembers) return null;
 
   return (
     <div
@@ -216,40 +213,6 @@ export function HomeCommunitySections() {
                 </button>
               </div>
             )}
-          </section>
-        )}
-
-        {/* B. DISCOVER PUBLISHING HOUSES */}
-        {publishingHouses.length > 0 && (
-          <section className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <h3 className="text-xl sm:text-2xl font-bold text-[#2A1F17] dark:text-[#F7F1E6] flex items-center gap-2.5">
-                  <Building2 className="w-5 h-5 text-[#8C6B32] dark:text-[#C5A15B]" />
-                  <span>اكتشف دور النشر</span>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#E5D7BF] dark:bg-[#2B1F15] text-[#594332] dark:text-[#E1C58B] border border-[#C5A15B]/30">
-                    {totals.publishingHouses}
-                  </span>
-                </h3>
-                <p className="text-xs text-[#604735] dark:text-[#D5C7B2]/75 mt-1">
-                  دور النشر الشريكة وكتالوجاتها المنشورة على المنصة
-                </p>
-              </div>
-
-              <Link
-                href="/community?tab=directory&role=publishing_house"
-                className="text-xs font-bold text-[#8C6B32] dark:text-[#E1C58B] hover:underline flex items-center gap-1"
-              >
-                <span>دليل دور النشر</span>
-                <ChevronLeft className="w-4 h-4" />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {publishingHouses.map((pub, idx) => (
-                <MemberDiscoveryCard key={pub.id} member={pub} index={idx} />
-              ))}
-            </div>
           </section>
         )}
 

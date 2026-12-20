@@ -7,7 +7,6 @@ import { GrandCarnivalHero } from '@/components/common/GrandCarnivalHero';
 import { HomeCarnivalTop10Section } from '@/components/common/HomeCarnivalTop10Section';
 import { DailyMysterySection } from '@/components/common/DailyMysterySection';
 import { HekayatySeriesSection } from '@/components/common/HekayatySeriesSection';
-import { HomeVotingTopWritersSection } from '@/components/common/HomeVotingTopWritersSection';
 import { HomeSubscriptionSection } from '@/components/common/HomeSubscriptionSection';
 import { HomeCommunitySections } from '@/components/community/HomeCommunitySections';
 import { api } from '@/lib/api';
@@ -313,9 +312,6 @@ export default function Home() {
 
       {/* 1.8 DYNAMIC DAILY MYSTERY EXPERIENCE */}
       <DailyMysterySection />
-
-      {/* 1.85 TOP 5 WRITERS VOTING SPOTLIGHT */}
-      <HomeVotingTopWritersSection />
 
       {/* 1.88 COMMUNITY DISCOVERY SECTIONS (WRITERS, PUBLISHERS, READERS) */}
       <HomeCommunitySections />
